@@ -96,6 +96,8 @@ static uchar_t	Hflag;			/* Precede lines by file name */
 static uchar_t	hflag;			/* Suppress printing of filename */
 static uchar_t	lflag;			/* Print file names of matches */
 static uchar_t	Lflag;			/* Print file names of non-matches */
+static long long mlimit;		/* requested value for -m */
+static uchar_t	mflag;			/* Set limit for number of matches */
 static uchar_t	nflag;			/* Precede lines by line number */
 static uchar_t	rflag;			/* Search directories recursively */
 static uchar_t	bflag;			/* Precede matches by block number */
@@ -155,6 +157,7 @@ main(int argc, char **argv)
 	int	i, n_pattern = 0, n_file = 0;
 	char	**pattern_list = NULL;
 	char	**file_list = NULL;
+	const char	*errstr;
 
 	(void) setlocale(LC_ALL, "");
 #if !defined(TEXT_DOMAIN)	/* Should be defined by cc -D */
@@ -192,6 +195,20 @@ main(int argc, char **argv)
 		if (strcmp(argv[i], "--") == 0)
 			break;
 
+		/*
+		 * A number after -m is its argument, not a context count.
+		 * In a bundle such as -cm, the next word belongs to m only
+		 * if m is the first flag taking an argument and ends the word.
+		 */
+		if (argv[i][0] == '-' && argv[i][1] != '-') {
+			const char *o = strpbrk(argv[i] + 1, "efmABC");
+
+			if (o != NULL && o[0] == 'm' && o[1] == '\0') {
+				i++;
+				continue;
+			}
+		}
+
 		/* isdigit() check prevents negative arguments */
 		if ((argv[i][0] == '-') && isdigit(argv[i][1])) {
 			if (strlen(&argv[i][1]) !=
@@ -219,7 +236,7 @@ main(int argc, char **argv)
 		}
 	}
 
-	while ((c = getopt_long(argc, argv, "+vwchHilLnrbse:f:qxEFIRA:B:C:o",
+	while ((c = getopt_long(argc, argv, "+vwchHilLm:nrbse:f:qxEFIRA:B:C:o",
 	    grep_options, NULL)) != EOF) {
 		unsigned long tval;
 		switch (c) {
@@ -247,6 +264,20 @@ main(int argc, char **argv)
 		case 'L':	/* Write non-matching filenames */
 			Lflag++;
 			lflag = 0;
+			break;
+
+		case 'm':
+			errstr = NULL;
+			mlimit = strtonum(optarg, LLONG_MIN, LLONG_MAX,
+			    &errstr);
+			if (errstr != NULL && errno != ERANGE) {
+				(void) fprintf(stderr,
+				    gettext("%s: %s value for -m: %s\n"),
+				    cmdname, errstr, optarg);
+				exit(2);
+			}
+			/* A negative or out of range value means no limit. */
+			mflag = (errstr == NULL && mlimit >= 0);
 			break;
 
 		case 'n':	/* POSIX: Write line numbers */
@@ -506,6 +537,10 @@ main(int argc, char **argv)
 		argc--;
 		argv++;
 	}
+
+	/* -m 0 can select nothing, so there is no reason to read any input. */
+	if (mflag && mlimit == 0)
+		exit(1);
 
 	/*
 	 * Compile Patterns and also decide if BMG can be used
@@ -926,6 +961,7 @@ grep(int fd, const char *fn)
 	off_t	line_len;	/* length of the current line */
 	off_t	line_offset;	/* current line's offset from the beginning */
 	off_t	blkoffset;	/* line_offset but context-compatible */
+	off_t	mlimit_end = 0;	/* end of the last line allowed by -m */
 	long long	lineno, linenum;
 	long long	matches = 0;	/* Number of matching lines */
 	long long	conacnt = 0, conbcnt = 0;	/* context line count */
@@ -1158,8 +1194,6 @@ L_start_process:
 		 */
 		if (!sameline) {
 			lineno++;
-		} else {
-			sameline = B_FALSE;
 		}
 
 		/*
@@ -1262,6 +1296,14 @@ L_start_process:
 		if (conflag == 0)
 			goto L_next_line;
 
+		/*
+		 * The -m limit has been reached and we are only here to
+		 * complete the after context of the last match. The remaining
+		 * lines are context, even when they would match.
+		 */
+		if (mflag && matches >= mlimit)
+			pp = nvflag ? NULL : patterns;
+
 		/* Do we have room to add this line to the context buffer? */
 		while ((line_len + 1) > (conbuflen -
 		    ((conptrend >= conptr) ? conptrend - conbuf : 0))) {
@@ -1350,7 +1392,12 @@ L_next_line:
 		 * to the pattern.
 		 */
 		if (!last_ctx && nvflag == (pp != NULL)) {
-			matches++;
+			/* With -o, a line is counted on its first match only */
+			if (!sameline) {
+				matches++;
+				if (mflag && matches == mlimit)
+					mlimit_end = line_offset + line_len + 1;
+			}
 			if (!nextend) {
 				if (conflag != 0) {
 					matchptr = conptrend;
@@ -1523,6 +1570,15 @@ L_next_line:
 		}
 
 L_skip_line:
+		/*
+		 * Stop at the -m limit, but not while havematch says there
+		 * is still a match waiting for its after context, or while
+		 * postmatch says -o has more of this line to search.
+		 */
+		if (mflag && !havematch && postmatch == NULL &&
+		    matches >= mlimit)
+			goto out;
+
 		if (!newlinep)
 			break;
 
@@ -1532,12 +1588,25 @@ L_skip_line:
 			sameline = B_TRUE;
 		} else {
 			ptr = ptrend + 1;
+			sameline = B_FALSE;
 		}
 		data_len -= line_len + 1;
 		line_offset += line_len + 1;
 	}
 
 out:
+	/*
+	 * Leave stdin just after the last line allowed by -m, so that a
+	 * following reader of the same file can continue from there.
+	 * line_offset + data_len is the total amount of data we have read.
+	 * The last line of the file may not have a newline, so only seek back.
+	 */
+	if (fd == STDIN_FILENO && mflag && !lflag && !Lflag &&
+	    matches >= mlimit && mlimit_end < line_offset + data_len) {
+		(void) lseek(fd, mlimit_end - (line_offset + data_len),
+		    SEEK_CUR);
+	}
+
 	if (cflag) {
 		if (Hflag || outfn) {
 			(void) printf("%s:", fn);
@@ -1573,7 +1642,8 @@ usage(void)
 	if (!egrep && !fgrep)
 		(void) fprintf(stderr, gettext(" [-E|-F]"));
 	(void) fprintf(stderr, gettext(" [-bchHilLnoqrRsvx] [-A num] [-B num] "
-	    "[-C num|-num]\n             [--label=name] [-e pattern_list]... "
+	    "[-C num|-num] [-m num]\n             "
+	    "[--label=name] [-e pattern_list]... "
 	    "[-f pattern_file]...\n             [pattern_list] [file]...\n"));
 	exit(2);
 	/* NOTREACHED */

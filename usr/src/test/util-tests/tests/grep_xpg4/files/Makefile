@@ -32,6 +32,7 @@ PROGS = test0 \
 	test7 \
 	test.lL.0 \
 	test.lL.1 \
+	test.m.0 \
 	test.mb.0 \
 	test.o.0 \
 	gout.t1.0 \
@@ -169,6 +170,53 @@ PROGS = test0 \
 	gout.t11.4 \
 	gout.t11.5 \
 	gout.t11.6 \
+	gout.t12.0 \
+	gout.t12.1 \
+	gout.t12.2 \
+	gout.t12.3 \
+	gout.t12.4 \
+	gout.t12.5 \
+	gout.t12.6 \
+	gout.t12.7 \
+	gout.t12.8 \
+	gout.t12.9 \
+	gout.t12.10 \
+	gout.t12.11 \
+	gout.t12.12 \
+	gout.t12.13 \
+	gout.t12.14 \
+	gout.t12.15 \
+	gout.t12.16 \
+	gout.t12.17 \
+	gout.t12.18 \
+	gout.t12.19 \
+	gout.t12.20 \
+	gout.t12.21 \
+	gout.t12.22 \
+	gout.t12.23 \
+	gout.t12.24 \
+	gout.t12.25 \
+	gout.t12.26 \
+	gout.t12.27 \
+	gout.t12.28 \
+	gout.t12.29 \
+	gout.t12.30 \
+	gout.t12.31 \
+	gout.t15.0 \
+	gout.t15.1 \
+	gout.t15.2 \
+	gout.t15.3 \
+	gout.t16.0 \
+	gout.t16.1 \
+	gout.t16.2 \
+	gout.t16.3 \
+	gout.t16.4 \
+	gout.t16.5 \
+	gout.t16.6 \
+	gout.t16.7 \
+	gout.t16.8 \
+	gout.t16.9 \
+	gout.t16.10 \
 	testnl
 
 CMDS = $(PROGS:%=$(TESTDIR)/%)

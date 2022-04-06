@@ -46,7 +46,7 @@
 .\" Copyright 2018 Nexenta Systems, Inc.
 .\" Copyright 2020 Oxide Computer Company
 .\"
-.Dd August 13, 2020
+.Dd November 11, 2026
 .Dt GREP 1
 .Os
 .Sh NAME
@@ -61,6 +61,7 @@
 .Op Fl A Ar num
 .Op Fl B Ar num
 .Op Fl C Ar num Ns | Ns Fl Ns Ar num
+.Op Fl m Ar num
 .Op Fl -label Ns = Ns Ar name
 .Oo Fl e Ar pattern_list Oc Ns ...
 .Oo Fl f Ar pattern_file Oc Ns ...
@@ -201,6 +202,45 @@ and
 are specified, only the last specified takes effect.
 Overrides
 .Fl H .
+.It Fl m Ar num
+Stops reading each input file after
+.Ar num
+selected lines, which are the matching lines, or the non-matching lines when
+.Fl v
+is specified.
+The limit applies to each file separately.
+.Pp
+When the
+.Fl c
+option is specified, the count printed is never greater than
+.Ar num .
+When the
+.Fl o
+option is specified, every matching part of each selected line is printed.
+When the
+.Fl A
+or
+.Fl C
+option is specified, the context after the last selected line is still printed,
+and any line in it that would otherwise be selected is printed as context.
+.Pp
+When the limit is reached and the standard input is a regular file, the file
+offset is left just after the last selected line, even if context lines after
+it were read, so that another process can continue reading from there.
+This is not done when the
+.Fl l
+or
+.Fl L
+option is specified.
+.Pp
+If
+.Ar num
+is 0, no input is read and the exit status is 1.
+A negative
+.Ar num ,
+or one too large to be represented, means no limit.
+See
+.Sx Example 6 .
 .It Fl n
 Precedes each line by its line number in the file (first line is 1).
 .It Fl o
@@ -407,6 +447,20 @@ file.
 $ for f in *.gz; do
 > gzcat $f | grep -H --label=$f foo
 > done
+.Ed
+.It Sy Example 6 No Continuing After a Match with Fl m
+When the standard input is a regular file,
+.Nm
+leaves it positioned just after the last line selected by
+.Fl m ,
+so another command can read the rest.
+The following prints the first line of
+.Pa message
+that starts with
+.Ql Subject\&: ,
+followed by all the lines after it:
+.Bd -literal
+$ (grep -m 1 '^Subject:'; cat) < message
 .Ed
 .El
 .Sh ENVIRONMENT VARIABLES

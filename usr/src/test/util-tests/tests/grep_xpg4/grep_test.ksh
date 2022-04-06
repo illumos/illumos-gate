@@ -58,12 +58,12 @@ run_tests() {
 		((i++))
 		$XGREP $flags "$@" > $OUTFILE
 		err=$?
-		if [[ $err -ne $exp ]]; then
+		if (( err != exp )); then
 			test_fail "failed on exit: $err"
 			continue
 		fi
 
-		if [[ $exp -eq 0 ]]; then
+		if (( exp == 0 )); then
 			if [[ ! -f "$difffile" ]]; then
 				test_fail "missing output file $difffile"
 				continue
@@ -94,12 +94,12 @@ run_tests_stdin() {
 		((i++))
 		$XGREP $flags $pattern < $file > $OUTFILE
 		err=$?
-		if [[ $err -ne $exp ]]; then
+		if (( err != exp )); then
 			test_fail "failed on exit: $err"
 			continue
 		fi
 
-		if [[ $exp -eq 0 ]]; then
+		if (( exp == 0 )); then
 			if [[ ! -f "$difffile" ]]; then
 				test_fail "missing output file $difffile"
 				continue
@@ -114,6 +114,50 @@ run_tests_stdin() {
 		echo "passed"
 	done < $FLAGSFILE
 }
+
+#
+# Run grep with its standard input redirected from a file and then check what
+# is left for the next reader of the same file descriptor. Arguments are:
+# - the file pass this is
+# - the pattern
+# - the input file
+#
+run_tests_resume() {
+	i=0
+	pass=$1
+	pattern=$2
+	file=$3
+
+	echo "$FLAGS" > $FLAGSFILE
+	while read flags; do
+		difffile="gout.$pass.$i"
+		print -n "test $total: grep (resume) $flags: "
+		((total++))
+		((i++))
+		{
+			$XGREP $flags $pattern > /dev/null
+			err=$?
+			cat > $OUTFILE
+		} < $file
+		if (( err != 0 )); then
+			test_fail "failed on exit: $err"
+			continue
+		fi
+
+		if [[ ! -f "$difffile" ]]; then
+			test_fail "missing output file $difffile"
+			continue
+		fi
+
+		if [[ -n "$(diff $OUTFILE $difffile)" ]]; then
+			print "$(diff $OUTFILE $difffile)"
+			test_fail "output is different from $difffile"
+			continue
+		fi
+		echo "passed"
+	done < $FLAGSFILE
+}
+
 total=0
 failures=0
 
@@ -318,11 +362,111 @@ run_tests 0 t11 -e ï -e à test.mb.0
 export LC_ALL=$OLDLOC
 
 #
+# Test group 12: -m on its own and combined with the counting, -o and context
+# flags. test.m.0 has several matches on one line and adjacent matching lines,
+# so that the next match falls inside the after context of the last one allowed.
+# A negative or out of range limit means no limit. As with group 1, repeat this
+# in a single-byte locale to cover the use_bmg path.
+#
+FLAGS="-m 1
+-m 2
+-c -m 1
+-c -m 2
+-c -m 100
+-n -m 2
+-v -m 2
+-c -v -m 2
+-nv -m 2
+-o -m 1
+-o -m 2
+-no -m 2
+-A 1 -m 1
+-A 1 -m 2
+-A 2 -m 1
+-A 50 -m 1
+-B 1 -m 2
+-C 1 -m 1
+-n -C 1 -m 2
+-vA 1 -m 1
+-cA 1 -m 1
+-1 -m 1
+-l -m 1
+-m -1
+-c -m -1
+-cm -1
+-m -1 -1
+-m 1 -1
+-m 1 -m -1
+-m -1 -m 1
+-m 99999999999999999999
+-m -99999999999999999999"
+run_tests 0 t12 foo test.m.0
+run_tests 0 t12 -E foo test.m.0
+run_tests 0 t12 -F foo test.m.0
+export LC_ALL=C
+run_tests 0 t12 foo test.m.0
+run_tests 0 t12 -E foo test.m.0
+run_tests 0 t12 -F foo test.m.0
+export LC_ALL=C.UTF-8
+
+#
+# Test group 13: -m 0 selects nothing and exits 1.
+#
+FLAGS="-m 0
+-m 00
+-c -m 0
+-o -m 0
+-v -m 0
+-A 1 -m 0
+-l -m 0
+-q -m 0"
+run_tests 1 t13 foo test.m.0
+
+#
+# Test group 14: values that -m must reject.
+#
+FLAGS="-m x
+-m 1k
+-m 1.5
+-m --1"
+run_tests 2 t14 foo test.m.0
+
+#
+# Test group 15: the -m limit applies to each file on its own.
+#
+FLAGS="-m 1
+-c -m 1
+-o -m 1
+-A 1 -m 1"
+run_tests 0 t15 foo test.m.0 test.o.0
+
+#
+# Test group 16: when -m stops on a regular file on standard input, the next
+# reader continues just after the last line allowed, even if after context was
+# read past it. With no limit reached and with -l, the input is left consumed.
+#
+FLAGS="-m 1
+-m 2
+-c -m 1
+-v -m 1
+-o -m 1
+-A 1 -m 1
+-A 50 -m 1
+-B 1 -m 1
+-C 1 -m 2
+-m -1
+-l -m 1"
+run_tests_resume t16 foo test.m.0
+export LC_ALL=C
+run_tests_resume t16 foo test.m.0
+export LC_ALL=C.UTF-8
+
+#
 # Clean up temporary files.
 #
 rm -f $FLAGSFILE $OUTFILE
 
-if [[ "$failures" -ne 0 ]]; then
+if (( failures != 0 )); then
 	printf "%u tests failed\n" "$failures" 2>&1
 	exit -1
 fi
