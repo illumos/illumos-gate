@@ -1369,6 +1369,13 @@ vmmdev_do_ioctl(vmm_softc_t *sc, int cmd, intptr_t arg, int md,
 				kmem_free(entries, entries_size);
 				break;
 			}
+		} else {
+			/*
+			 * Not using "legacy" handling and no cpuid entries
+			 * given isn't allowed either.
+			 */
+			error = EINVAL;
+			break;
 		}
 
 		vcpu_cpuid_config_t vm_cfg = {
