@@ -457,7 +457,7 @@ struct vcpu_cpuid_entry {
 /* Use index (ecx) input value when matching entry */
 #define	VCE_FLAG_MATCH_INDEX		(1 << 0)
 
-/* All valid flacts for vcpu_cpuid_entry`vce_flags */
+/* All valid flags for vcpu_cpuid_entry`vce_flags */
 #define	VCE_FLAGS_VALID		VCE_FLAG_MATCH_INDEX
 
 /*
@@ -476,7 +476,7 @@ struct vcpu_cpuid_entry {
  */
 #define	VCC_FLAG_INTEL_FALLBACK		(1 << 1)
 
-/* All valid flacts for vm_vcpu_cpuid_config`vvcc_flags */
+/* All valid flags for vm_vcpu_cpuid_config`vvcc_flags */
 #define	VCC_FLAGS_VALID		\
 	(VCC_FLAG_LEGACY_HANDLING | VCC_FLAG_INTEL_FALLBACK)
 
