@@ -38,7 +38,7 @@
  *
  * Portions Copyright (C) 2001 - 2013 Apple Inc. All rights reserved.
  * Copyright 2018 Nexenta Systems, Inc.  All rights reserved.
- * Copyright 2024 RackTop Systems, Inc.
+ * Copyright 2024-2026 RackTop Systems, Inc.
  */
 
 #ifndef _SMB_CONN_H
@@ -116,7 +116,43 @@ TAILQ_HEAD(smb_rqhead, smb_rq);
 #define	SMB_DIALECT(vcp)	((vcp)->vc_sopt.sv_proto)
 
 /*
- * Connection object
+ * Driver objects and locks
+ *
+ * smb_dev.c dev_lck
+ * ddi_get_soft_state()
+ * smb_dev_t .sd_lock
+ *
+ * Driver open/close entry points use dev_lck to serialize access
+ * to the ddi_soft_state_* map and also take that in some special
+ * cases where one minor instance can interact with another one.
+ *
+ * Driver minor unit state is in smb_dev_t, protected by .sd_lock
+ * in that struct during modifications.  Note that ioctl functions
+ * are serialized via a flag set/cleared on entry/return.
+ *
+ * Connection objects and locks
+ *
+ * This driver uses a hierarchy of data structures to represent
+ * the SMB protocol state. Those structs and their levels are:
+ *	LEVEL		Structure	Description
+ *	0: SMBL_SM	smb_connobj_t	global smb_vclist
+ *	1: SMBL_VC	smb_vc_t	virtual circuit to a server
+ *	2: SMBL_SHARE	smb_share_t	shares under a VC
+ *	3: SMBL_FH	smb_fh_t	file handles under a share
+ *
+ * The "connection object" (CO) type is a sort of "base class"
+ * one can think of as "inherited" by all data structures in the
+ * table above, being the first element of each.
+ *
+ * Each level of data structure in the table above has locks
+ * with enter/exit via the SMB_CO_LOCK/UNLOCK macros below.
+ * The co_lock protects the struct it is part of.
+ *
+ * Lock entry order:
+ *
+ * When multiple mutex locks must be held, they should be entered
+ * starting with "dev_lck" if needed, then smb_dev_t .sd_lock if
+ * needed, and then in the order shown in the table above.
  */
 
 #define	SMB_CO_LOCK(cp)		mutex_enter(&(cp)->co_lock)

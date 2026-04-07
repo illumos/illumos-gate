@@ -37,6 +37,7 @@
  * Use is subject to license terms.
  *
  * Copyright 2019 Nexenta by DDN, Inc. All rights reserved.
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 #include <sys/param.h>
@@ -559,13 +560,14 @@ smb_usr_get_ssn(smb_dev_t *sdp, int cmd, intptr_t arg, int flags, cred_t *cr)
 	}
 
 	/*
-	 * The VC has a hold from _findvc
-	 * which we keep until _SSN_RELE
-	 * or nsmb_close().
+	 * The VC has a hold from _findvc which we keep until _SSN_RELE
+	 * or nsmb_close().  See note re. sd_lock in smb_usr_ioctl().
 	 */
+	mutex_enter(&sdp->sd_lock);
 	sdp->sd_level = SMBL_VC;
 	sdp->sd_vc = vcp;
 	vcp = NULL;
+	mutex_exit(&sdp->sd_lock);
 	(void) ddi_copyout(ossn, (void *)arg, sizeof (*ossn), flags);
 
 out:
@@ -587,25 +589,34 @@ int
 smb_usr_drop_ssn(smb_dev_t *sdp, int cmd)
 {
 	struct smb_vc *vcp = NULL;
+	struct smb_share *ssp = NULL;
+
+	/* See note re. sd_lock in smb_usr_ioctl() */
+	mutex_enter(&sdp->sd_lock);
 
 	/* Must have a VC. */
-	if ((vcp = sdp->sd_vc) == NULL)
+	if ((vcp = sdp->sd_vc) == NULL) {
+		mutex_exit(&sdp->sd_lock);
 		return (ENOTCONN);
-
-	/* If we have a share ref, drop it too. */
-	if (sdp->sd_share) {
-		smb_share_rele(sdp->sd_share);
-		sdp->sd_share = NULL;
-		sdp->sd_level = SMBL_VC;
 	}
 
-	if (cmd == SMBIOC_SSN_KILL)
-		smb_vc_kill(vcp);
+	/* If we have a share ref, drop it too. */
+	ssp = sdp->sd_share;
 
-	/* Drop the VC ref. */
-	smb_vc_rele(vcp);
+	sdp->sd_share = NULL;
 	sdp->sd_vc = NULL;
 	sdp->sd_level = 0;
+
+	mutex_exit(&sdp->sd_lock);
+
+	/*
+	 * Drop the VC and share refs.
+	 */
+	if (ssp != NULL)
+		smb_share_rele(ssp);
+	if (cmd == SMBIOC_SSN_KILL)
+		smb_vc_kill(vcp);
+	smb_vc_rele(vcp);
 
 	return (0);
 }
@@ -671,13 +682,15 @@ smb_usr_get_tree(smb_dev_t *sdp, int cmd, intptr_t arg, int flags, cred_t *cr)
 	tcon->tc_sh.sh_type = ssp->ss_type;
 
 	/*
-	 * The share has a hold from _tcon
-	 * which we keep until nsmb_close()
-	 * or the SMBIOC_TDIS below.
+	 * The share has a hold from _tcon which we keep until
+	 * the nsmb_close() or the SMBIOC_TDIS below.
+	 * See note re. sd_lock in smb_usr_ioctl()
 	 */
+	mutex_enter(&sdp->sd_lock);
 	sdp->sd_level = SMBL_SHARE;
 	sdp->sd_share = ssp;
 	ssp = NULL;
+	mutex_exit(&sdp->sd_lock);
 	(void) ddi_copyout(tcon, (void *)arg, sizeof (*tcon), flags);
 
 out:
@@ -705,19 +718,26 @@ smb_usr_drop_tree(smb_dev_t *sdp, int cmd)
 {
 	struct smb_share *ssp = NULL;
 
+	/* See note re. sd_lock in smb_usr_ioctl() */
+	mutex_enter(&sdp->sd_lock);
+
 	/* Must have a VC and a share. */
-	if (sdp->sd_vc == NULL)
+	if (sdp->sd_vc == NULL) {
+		mutex_exit(&sdp->sd_lock);
 		return (ENOTCONN);
-	if ((ssp = sdp->sd_share) == NULL)
+	}
+	if ((ssp = sdp->sd_share) == NULL) {
+		mutex_exit(&sdp->sd_lock);
 		return (ENOTCONN);
-
-	if (cmd == SMBIOC_TREE_KILL)
-		smb_share_kill(ssp);
-
-	/* Drop the share ref. */
-	smb_share_rele(sdp->sd_share);
+	}
 	sdp->sd_share = NULL;
 	sdp->sd_level = SMBL_VC;
+	mutex_exit(&sdp->sd_lock);
+
+	/* Drop the share ref. */
+	if (cmd == SMBIOC_TREE_KILL)
+		smb_share_kill(ssp);
+	smb_share_rele(ssp);
 
 	return (0);
 }
@@ -821,6 +841,13 @@ smb_usr_ioctl(smb_dev_t *sdp, int cmd, intptr_t arg, int flags, cred_t *cr)
 	/*
 	 * Serialize ioctl calls.  The smb_usr_... functions
 	 * don't expect concurrent calls on a given sdp.
+	 *
+	 * Note that while this prevents concurrent access to any
+	 * minor unit from ioctl calls via specfs and file pointer,
+	 * an smb_dev_t can also be accessed from another thread in
+	 * some special cases: smb_dev2share(), smb_usr_dup_dev().
+	 * To accomodate those, all code paths that modify the
+	 * the smb_dev_t should first enter the mutex sd_lock.
 	 */
 	mutex_enter(&sdp->sd_lock);
 	if ((sdp->sd_flags & NSMBFL_IOCTL) != 0) {

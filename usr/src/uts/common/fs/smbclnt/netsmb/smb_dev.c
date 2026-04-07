@@ -35,6 +35,7 @@
  * Use is subject to license terms.
  *
  * Copyright 2018 Nexenta Systems, Inc.  All rights reserved.
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 #include <sys/types.h>
@@ -422,6 +423,12 @@ nsmb_ioctl(dev_t dev, int cmd, intptr_t arg, int flags,	/* model.h */
 	smb_dev_t *sdp;
 	int err;
 
+	/*
+	 * It's safe for the ioctl driver entry point to refer to
+	 * its own minor unit state without a lock (&dev_lck)
+	 * because that state is only torn down in close, which
+	 * specfs prevents while the ioctl call is running.
+	 */
 	sdp = ddi_get_soft_state(statep, getminor(dev));
 	if (sdp == NULL) {
 		return (EBADF);
@@ -497,7 +504,13 @@ found:
 	return (0);
 }
 
-/*ARGSUSED*/
+/*
+ * Device close (Last ref. on this minor unit)
+ *
+ * 1. Check the validity of the minor number.
+ * 2. Release any shares/vc associated with the connection.
+ * 3. Can close the minor number (now available for reuse)
+ */
 static int
 nsmb_close(dev_t dev, int flags, int otyp, cred_t *cr)
 {
@@ -506,20 +519,26 @@ nsmb_close(dev_t dev, int flags, int otyp, cred_t *cr)
 	int err;
 
 	/*
-	 * 1. Check the validity of the minor number.
-	 * 2. Release any shares/vc associated  with the connection.
-	 * 3. Can close the minor number.
-	 * 4. Deallocate any resources allocated in open() call.
+	 * It's safe for the ioctl driver entry point to refer to
+	 * its own minor unit state without a lock (eg. &dev_lck)
+	 * here because specfs calls this single-threaded on the
+	 * last reference to the minor device.
 	 */
-
 	sdp = ddi_get_soft_state(statep, inst);
-	if (sdp != NULL)
-		err = nsmb_close2(sdp, cr);
-	else
-		err = ENXIO;
+
+	/*
+	 * This (sdp == NULL) test is just paranoia.  If we were to
+	 * find a NULL pointer in our slot, there would be no need
+	 * to destroy or free anything (slot is already empty).
+	 */
+	if (sdp == NULL)
+		return (ENXIO);
+
+	err = nsmb_close2(sdp, cr);
 
 	/*
 	 * Free the instance
+	 * Take dev_lck to serialize with nsmb_open.
 	 */
 	mutex_enter(&dev_lck);
 	ddi_soft_state_free(statep, inst);
@@ -572,6 +591,9 @@ smb_usr_dup_dev(smb_dev_t *sdp, intptr_t arg, int flags)
 	vnode_t *vp;
 #endif	/* _KERNEL */
 	smb_dev_t *from_sdp;
+	smb_vc_t *vcp;
+	smb_share_t *ssp;
+	int level;
 	dev_t dev;
 	int32_t ufd;
 	int err;
@@ -603,6 +625,11 @@ smb_usr_dup_dev(smb_dev_t *sdp, intptr_t arg, int flags)
 		goto out;
 	}
 
+	/*
+	 * It's safe to lookup from_sdp here without a lock
+	 * (eg &dev_lck) because the getf() above took a hold
+	 * on the file node (fp) and its specfs node.
+	 */
 	from_sdp = ddi_get_soft_state(statep, getminor(dev));
 	if (from_sdp == NULL) {
 		err = EINVAL;
@@ -611,12 +638,32 @@ smb_usr_dup_dev(smb_dev_t *sdp, intptr_t arg, int flags)
 
 	/*
 	 * Duplicate VC and share references onto this FD.
+	 *
+	 * We'll read from an smb_dev_t belonging to some OTHER minor
+	 * device instance here, so we need some extra locking beyond
+	 * the normal serialization done in smb_usr_ioctl() using the
+	 * (sd_flags & NSMBFL_IOCTL).  Places that modify any of:
+	 * sd_vc, sd_share, sd_level do so with sd_lock held.
+	 *
+	 * Hold sd_lock while copying and taking holds to prevent
+	 * racing with possible tear-down ioctls on from_sdp.
 	 */
-	if ((sdp->sd_vc = from_sdp->sd_vc) != NULL)
-		smb_vc_hold(sdp->sd_vc);
-	if ((sdp->sd_share = from_sdp->sd_share) != NULL)
-		smb_share_hold(sdp->sd_share);
-	sdp->sd_level = from_sdp->sd_level;
+	mutex_enter(&from_sdp->sd_lock);
+	if ((vcp = from_sdp->sd_vc) != NULL)
+		smb_vc_hold(vcp);
+	if ((ssp = from_sdp->sd_share) != NULL)
+		smb_share_hold(ssp);
+	level = from_sdp->sd_level;
+	mutex_exit(&from_sdp->sd_lock);
+
+	/*
+	 * For consistency (we're modifying) hold OUR sd_lock here.
+	 */
+	mutex_enter(&sdp->sd_lock);
+	sdp->sd_vc = vcp;
+	sdp->sd_share = ssp;
+	sdp->sd_level = level;
+	mutex_exit(&sdp->sd_lock);
 	err = 0;
 
 out:
@@ -661,13 +708,26 @@ smb_dev2share(int fd, struct smb_share **sspp)
 		goto out;
 	}
 
+	/*
+	 * It's safe to lookup the sdp here without a lock
+	 * (eg &dev_lck) because the getf() above took a hold
+	 * on the file node (fp) and its specfs node.
+	 */
 	sdp = ddi_get_soft_state(statep, getminor(dev));
 	if (sdp == NULL) {
 		err = EINVAL;
 		goto out;
 	}
 
-	ssp = sdp->sd_share;
+	/*
+	 * Read sd_share under sdp's own lock, taking a hold before
+	 * mutex_exit.  See comments above in smb_usr_dup_dev().
+	 */
+	mutex_enter(&sdp->sd_lock);
+	if ((ssp = sdp->sd_share) != NULL)
+		smb_share_hold(ssp);
+	mutex_exit(&sdp->sd_lock);
+
 	if (ssp == NULL) {
 		err = ENOTCONN;
 		goto out;
@@ -677,7 +737,6 @@ smb_dev2share(int fd, struct smb_share **sspp)
 	 * Our caller gains a ref. to this share.
 	 */
 	*sspp = ssp;
-	smb_share_hold(ssp);
 	err = 0;
 
 out:
