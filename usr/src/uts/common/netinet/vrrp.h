@@ -27,7 +27,7 @@
 #ifndef	_VRRP_H
 #define	_VRRP_H
 
-#include <stdint.h>
+#include <sys/stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

@@ -1243,13 +1243,13 @@ const struct ioc simnet_ioc[] = { /* 0x5132 << 16 */
 const struct ioc vnic_ioc[] = { /* 0x0171 << 16 */
 	/* vnic ioctls */
 	{ (uint_t)VNIC_IOC_CREATE,		"VNIC_IOC_CREATE",
-		"vnic_ioc_create"}, /* 1 */
+		"vnic_ioc"}, /* 1 */
 	{ (uint_t)VNIC_IOC_DELETE,		"VNIC_IOC_DELETE",
-		"vnic_ioc_delete"}, /* 2 */
+		"vnic_ioc"}, /* 2 */
 	{ (uint_t)VNIC_IOC_INFO,		"VNIC_IOC_INFO",
-		"vnic_ioc_info"}, /* 3 */
+		"vnic_ioc"}, /* 3 */
 	{ (uint_t)VNIC_IOC_MODIFY,		"VNIC_IOC_MODIFY",
-		"vnic_ioc_modify"}, /* 4 */
+		"vnic_ioc"}, /* 4 */
 };
 
 const struct ioc zfs_ioc[] = { /* 'Z' << 8 */

@@ -23,6 +23,7 @@
 # Use is subject to license terms.
 #
 # Copyright (c) 2018, Joyent, Inc.
+# Copyright 2026 Hans Rosenfeld
 
 #
 # Path to the base of the uts directory tree (usually /usr/src/uts).
@@ -53,12 +54,6 @@ INSTALL_TARGET	= $(BINARY) $(ROOTMODULE) $(ROOT_CONFFILE)
 #
 CFLAGS		+= $(CCVERBOSE)
 LDFLAGS		+= -Ndrv/dld -Nmisc/mac -Nmisc/dls
-
-CERRWARN	+= -_gcc=-Wno-switch
-CERRWARN	+= $(CNOWARN_UNINIT)
-
-# needs work
-SMOFF += deref_check
 
 #
 #	Default build targets.
