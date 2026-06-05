@@ -648,12 +648,13 @@ zfs_space_delta_cb(dmu_object_type_t bonustype, void *data,
 		sa.sa_magic = SA_MAGIC;
 		sa.sa_layout_info = BSWAP_16(sa.sa_layout_info);
 		swap = B_TRUE;
-	} else {
-		VERIFY3U(sa.sa_magic, ==, SA_MAGIC);
+	} else if (sa.sa_magic != SA_MAGIC) {
+		return (SET_ERROR(EINVAL));
 	}
 
 	hdrsize = sa_hdrsize(&sa);
-	VERIFY3U(hdrsize, >=, sizeof (sa_hdr_phys_t));
+	if (hdrsize < sizeof (sa_hdr_phys_t))
+		return (SET_ERROR(EINVAL));
 
 	*userp = *((uint64_t *)((uintptr_t)data + hdrsize + SA_UID_OFFSET));
 	*groupp = *((uint64_t *)((uintptr_t)data + hdrsize + SA_GID_OFFSET));

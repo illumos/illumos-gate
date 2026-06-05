@@ -29,6 +29,7 @@
  * Copyright 2026 Oxide Computer Company
  */
 
+#include <sys/arc.h>
 #include <sys/dmu.h>
 #include <sys/dmu_impl.h>
 #include <sys/dmu_tx.h>
@@ -1056,14 +1057,20 @@ byteswap_record(dmu_replay_record_t *drr)
 }
 
 static inline uint8_t
-deduce_nblkptr(dmu_object_type_t bonus_type, uint64_t bonus_size)
+deduce_nblkptr(dmu_object_type_t bonus_type, uint64_t bonus_size,
+    uint8_t dn_slots)
 {
 	if (bonus_type == DMU_OT_SA) {
 		return (1);
 	} else {
-		return (1 +
-		    ((DN_OLD_MAX_BONUSLEN -
-		    MIN(DN_OLD_MAX_BONUSLEN, bonus_size)) >> SPA_BLKPTRSHIFT));
+		/*
+		 * Match dnode_allocate() / dnode_reallocate(): nblkptr is
+		 * derived from the dnode's bonus capacity for dn_slots.
+		 */
+		return (MIN(DN_MAX_NBLKPTR,
+		    1 + ((DN_SLOTS_TO_BONUSLEN(dn_slots) -
+		    MIN(DN_SLOTS_TO_BONUSLEN(dn_slots), bonus_size)) >>
+		    SPA_BLKPTRSHIFT)));
 	}
 }
 
@@ -1186,7 +1193,7 @@ receive_object(struct receive_writer_arg *rwa, struct drr_object *drro,
 		uint32_t indblksz = drro->drr_indblkshift ?
 		    1ULL << drro->drr_indblkshift : 0;
 		int nblkptr = deduce_nblkptr(drro->drr_bonustype,
-		    drro->drr_bonuslen);
+		    drro->drr_bonuslen, dn_slots);
 		boolean_t did_free = B_FALSE;
 
 		object = drro->drr_object;
@@ -2062,9 +2069,13 @@ receive_read_record(struct receive_arg *ra)
 	case DRR_OBJECT:
 	{
 		struct drr_object *drro = &ra->rrd->header.drr_u.drr_object;
-		uint32_t size = DRR_OBJECT_PAYLOAD_SIZE(drro);
+		uint32_t size;
 		void *buf = NULL;
 		dmu_object_info_t doi;
+
+		size = DRR_OBJECT_PAYLOAD_SIZE(drro);
+		if (size > SPA_MAXBLOCKSIZE)
+			return (SET_ERROR(ERANGE));
 
 		if (size != 0)
 			buf = kmem_zalloc(size, KM_SLEEP);
@@ -2096,6 +2107,10 @@ receive_read_record(struct receive_arg *ra)
 		struct drr_write *drrw = &ra->rrd->header.drr_u.drr_write;
 		arc_buf_t *abuf;
 		boolean_t is_meta = DMU_OT_IS_METADATA(drrw->drr_type);
+		uint64_t size = DRR_WRITE_PAYLOAD_SIZE(drrw);
+
+		if (size > SPA_MAXBLOCKSIZE)
+			return (SET_ERROR(ERANGE));
 
 		if (ra->raw) {
 			boolean_t byteorder = ZFS_HOST_BYTEORDER ^
@@ -2121,8 +2136,8 @@ receive_read_record(struct receive_arg *ra)
 			    is_meta, drrw->drr_logical_size);
 		}
 
-		err = receive_read_payload_and_next_header(ra,
-		    DRR_WRITE_PAYLOAD_SIZE(drrw), abuf->b_data);
+		err = receive_read_payload_and_next_header(ra, size,
+		    abuf->b_data);
 		if (err != 0) {
 			dmu_return_arcbuf(abuf);
 			return (err);
@@ -2145,8 +2160,14 @@ receive_read_record(struct receive_arg *ra)
 	{
 		struct drr_write_embedded *drrwe =
 		    &ra->rrd->header.drr_u.drr_write_embedded;
-		uint32_t size = P2ROUNDUP(drrwe->drr_psize, 8);
-		void *buf = kmem_zalloc(size, KM_SLEEP);
+		uint32_t size;
+		void *buf;
+
+		size = P2ROUNDUP(drrwe->drr_psize, 8);
+		if (size > SPA_MAXBLOCKSIZE)
+			return (SET_ERROR(ERANGE));
+
+		buf = kmem_zalloc(size, KM_SLEEP);
 
 		err = receive_read_payload_and_next_header(ra, size, buf);
 		if (err != 0) {
@@ -2178,7 +2199,10 @@ receive_read_record(struct receive_arg *ra)
 	{
 		struct drr_spill *drrs = &ra->rrd->header.drr_u.drr_spill;
 		arc_buf_t *abuf;
-		int len = DRR_SPILL_PAYLOAD_SIZE(drrs);
+		uint64_t len = DRR_SPILL_PAYLOAD_SIZE(drrs);
+
+		if (len > SPA_MAXBLOCKSIZE)
+			return (SET_ERROR(ERANGE));
 
 		/* DRR_SPILL records are either raw or uncompressed */
 		if (ra->raw) {
@@ -2604,6 +2628,18 @@ dmu_recv_stream(dmu_recv_cookie_t *drc, vnode_t *vp, offset_t *voffp,
 
 	uint32_t payloadlen = drc->drc_drr_begin->drr_payloadlen;
 	void *payload = NULL;
+
+	/*
+	 * We have enforced a 64MB limit in userspace configurable via
+	 * ZFS_SENDRECV_MAX_NVLIST. We enforce 256MB as a hard upper limit.
+	 * Systems with less than 1GB of RAM will see a lower limit from
+	 * `arc_all_memory() / 4`.
+	 */
+	if (payloadlen > (MIN((1U << 28), arc_all_memory() / 4))) {
+		err = SET_ERROR(E2BIG);
+		goto out;
+	}
+
 	if (payloadlen != 0)
 		payload = kmem_alloc(payloadlen, KM_SLEEP);
 
