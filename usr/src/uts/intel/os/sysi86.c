@@ -21,6 +21,7 @@
 /*
  * Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2021 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 /*	Copyright (c) 1990, 1991 UNIX System Laboratories, Inc.	*/
@@ -62,10 +63,6 @@
 #include <sys/segments.h>
 #include <sys/clock.h>
 #include <vm/hat_i86.h>
-#if defined(__xpv)
-#include <sys/hypervisor.h>
-#include <sys/note.h>
-#endif
 
 static void ldt_alloc(proc_t *, uint_t);
 static void ldt_free(proc_t *);
@@ -104,23 +101,7 @@ sysi86(short cmd, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3)
 			if (newpl > oldpl && (error =
 			    secpolicy_sys_config(CRED(), B_FALSE)) != 0)
 				return (set_errno(error));
-#if defined(__xpv)
-			const struct ctxop_template xen_tpl = {
-				.ct_rev		= CTXOP_TPL_REV,
-				.ct_save	= xen_disable_user_iopl,
-				.ct_restore	= xen_enable_user_iopl,
-				.ct_exit	= xen_disable_user_iopl,
-			};
-			struct ctxop *ctx;
-
-			ctx = ctxop_allocate(&xen_tpl, NULL);
-			kpreempt_disable();
-			ctxop_attach(curthread, ctx);
-			xen_enable_user_iopl(NULL);
-			kpreempt_enable();
-#else
 			rp->r_ps ^= oldpl ^ newpl;
-#endif
 		} else
 			error = EINVAL;
 		break;
@@ -321,9 +302,6 @@ ssd_to_usd(struct ssd *ssd, user_desc_t *usd)
 static void
 ldt_load(void)
 {
-#if defined(__xpv)
-	xen_set_ldt(curproc->p_ldt, curproc->p_ldtlimit + 1);
-#else
 	size_t len;
 	system_desc_t desc;
 
@@ -338,7 +316,6 @@ ldt_load(void)
 	*((system_desc_t *)&CPU->cpu_gdt[GDT_LDT]) = desc;
 
 	wr_ldtr(ULDT_SEL);
-#endif
 }
 
 /*
@@ -348,15 +325,11 @@ ldt_load(void)
 void
 ldt_unload(void)
 {
-#if defined(__xpv)
-	xen_set_ldt(NULL, 0);
-#else
 	*((system_desc_t *)&CPU->cpu_gdt[GDT_LDT]) = null_sdesc;
 	wr_ldtr(0);
 
 	bzero(CPU->cpu_m.mcpu_ldt, CPU->cpu_m.mcpu_ldt_len);
 	CPU->cpu_m.mcpu_ldt_len = 0;
-#endif
 }
 
 /*ARGSUSED*/
@@ -673,9 +646,7 @@ setdscr(struct ssd *ssd)
 /*
  * Allocate new LDT for process just large enough to contain seli.  Note we
  * allocate and grow LDT in PAGESIZE chunks. We do this to simplify the
- * implementation and because on the hypervisor it's required, since the LDT
- * must live on pages that have PROT_WRITE removed and which are given to the
- * hypervisor.
+ * implementation.
  *
  * Note that we don't actually load the LDT into the current CPU here: it's done
  * later by our caller.
@@ -702,10 +673,6 @@ ldt_alloc(proc_t *pp, uint_t seli)
 	ldt = kmem_zalloc(ldtsz, KM_SLEEP);
 	ASSERT(IS_P2ALIGNED(ldt, PAGESIZE));
 
-#if defined(__xpv)
-	if (xen_ldt_setprot(ldt, ldtsz, PROT_READ))
-		panic("ldt_alloc:xen_ldt_setprot(PROT_READ) failed");
-#endif
 
 	pp->p_ldt = ldt;
 	pp->p_ldtlimit = nsels - 1;
@@ -735,14 +702,6 @@ ldt_free(proc_t *pp)
 		kpreempt_enable();
 	}
 
-#if defined(__xpv)
-	/*
-	 * We are not allowed to make the ldt writable until after
-	 * we tell the hypervisor to unload it.
-	 */
-	if (xen_ldt_setprot(ldt, ldtsz, PROT_READ | PROT_WRITE))
-		panic("ldt_free:xen_ldt_setprot(PROT_READ|PROT_WRITE) failed");
-#endif
 
 	kmem_free(ldt, ldtsz);
 }
@@ -768,24 +727,9 @@ ldt_dup(proc_t *pp, proc_t *cp)
 
 	ldt_alloc(cp, pp->p_ldtlimit);
 
-#if defined(__xpv)
-	/*
-	 * Make child's ldt writable so it can be copied into from
-	 * parent's ldt. This works since ldt_alloc above did not load
-	 * the ldt since its for the child process. If we tried to make
-	 * an LDT writable that is loaded in hw the setprot operation
-	 * would fail.
-	 */
-	if (xen_ldt_setprot(cp->p_ldt, ldtsz, PROT_READ | PROT_WRITE))
-		panic("ldt_dup:xen_ldt_setprot(PROT_READ|PROT_WRITE) failed");
-#endif
 
 	bcopy(pp->p_ldt, cp->p_ldt, ldtsz);
 
-#if defined(__xpv)
-	if (xen_ldt_setprot(cp->p_ldt, ldtsz, PROT_READ))
-		panic("ldt_dup:xen_ldt_setprot(PROT_READ) failed");
-#endif
 	mutex_exit(&cp->p_ldtlock);
 	mutex_exit(&pp->p_ldtlock);
 
@@ -834,17 +778,6 @@ ldt_grow(proc_t *pp, uint_t seli)
 	ldt_unload();
 	kpreempt_enable();
 
-#if defined(__xpv)
-
-	/*
-	 * Make old ldt writable and new ldt read only.
-	 */
-	if (xen_ldt_setprot(oldt, oldtsz, PROT_READ | PROT_WRITE))
-		panic("ldt_grow:xen_ldt_setprot(PROT_READ|PROT_WRITE) failed");
-
-	if (xen_ldt_setprot(nldt, nldtsz, PROT_READ))
-		panic("ldt_grow:xen_ldt_setprot(PROT_READ) failed");
-#endif
 
 	pp->p_ldt = nldt;
 	pp->p_ldtlimit = nsels - 1;

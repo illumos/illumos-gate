@@ -22,6 +22,7 @@
  * Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2015 by Delphix. All rights reserved.
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 /*	Copyright (c) 1988 AT&T	*/
@@ -35,9 +36,6 @@
 
 #include <sys/types.h>
 
-#if defined(__xpv)
-#include <sys/xpv_impl.h>
-#endif
 
 #endif /* !_ASM */
 
@@ -134,10 +132,6 @@ extern "C" {
 /*
  * Reserve pages just below KERNEL_TEXT for the GDT, IDT, LDT, TSS and debug
  * info.
- *
- * For now, DEBUG_INFO_VA must be first in this list for "xm" initiated dumps
- * of solaris domUs to be usable with mdb. Relying on a fixed VA is not viable
- * long term, but it's the best we've got for now.
  */
 #if !defined(_ASM)
 #define	DEBUG_INFO_VA	(KERNEL_TEXT - MMU_PAGESIZE)
@@ -203,15 +197,8 @@ extern "C" {
  * limit give dtrace the red zone it needs below kernelbase.  The 32-bit
  * limit gives us a small red zone to detect address-space overruns in a
  * user program.
- *
- * On the hypervisor, we limit the user to memory below the VA hole.
- * Subtract 1 large page for a red zone.
  */
-#if defined(__xpv)
-#define	USERLIMIT	ADDRESS_C(0x00007fffffe00000)
-#else
 #define	USERLIMIT	ADDRESS_C(0xfffffc7fffe00000)
-#endif
 
 #ifdef bug_5074717_is_fixed
 #define	USERLIMIT32	ADDRESS_C(0xfffff000)

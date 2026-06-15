@@ -33,6 +33,7 @@
 
 /*
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #include <sys/types.h>
@@ -95,9 +96,6 @@
 #include <sys/bootinfo.h>
 #include <sys/promif.h>
 #include <sys/mach_mmu.h>
-#if defined(__xpv)
-#include <sys/hypervisor.h>
-#endif
 #include <sys/contract/process_impl.h>
 
 #define	USER	0x10000		/* user-mode flag added to trap type */
@@ -1012,7 +1010,6 @@ trap(struct regs *rp, caddr_t addr, processorid_t cpuid)
 
 	case T_SGLSTP: /* single step/hw breakpoint exception */
 
-#if !defined(__xpv)
 		/*
 		 * We'd never normally get here, as kmdb handles its own single
 		 * step traps.  There is one nasty exception though, as
@@ -1039,7 +1036,6 @@ trap(struct regs *rp, caddr_t addr, processorid_t cpuid)
 					showregs(type, rp, (caddr_t)0);
 			}
 		}
-#endif /* !__xpv */
 
 		if (boothowto & RB_DEBUG)
 			debug_enter((char *)NULL);
@@ -1067,10 +1063,6 @@ trap(struct regs *rp, caddr_t addr, processorid_t cpuid)
 		 * On amd64, we can get a #gp from referencing addresses
 		 * in the virtual address hole e.g. from a copyin or in
 		 * update_sregs while updating user segment registers.
-		 *
-		 * On the 32-bit hypervisor we could also generate one in
-		 * mfn_to_pfn by reaching around or into where the hypervisor
-		 * lives which is protected by segmentation.
 		 */
 
 		/*
@@ -1633,10 +1625,8 @@ showregs(uint_t type, struct regs *rp, caddr_t addr)
 #endif	/* __lint */
 
 	printf("cr2: %lx  ", getcr2());
-#if !defined(__xpv)
 	printf("cr3: %lx  ", getcr3());
 	printf("cr8: %lx\n", getcr8());
-#endif
 	printf("\n");
 
 	dumpregs(rp);
@@ -1665,46 +1655,24 @@ dumpregs(struct regs *rp)
 
 }
 
-/*
- * Test to see if the instruction is iret on i386 or iretq on amd64.
- *
- * On the hypervisor we can only test for nopop_sys_rtt_syscall. If true
- * then we are in the context of hypervisor's failsafe handler because it
- * tried to iret and failed due to a bad selector. See xen_failsafe_callback.
- */
 static int
-instr_is_iret(caddr_t pc)
+instr_is_iretq(caddr_t pc)
 {
+	static const uint8_t iretq_insn[2] = { 0x48, 0xcf };	/* iretq */
 
-#if defined(__xpv)
-	extern void nopop_sys_rtt_syscall(void);
-	return ((pc == (caddr_t)nopop_sys_rtt_syscall) ? 1 : 0);
-
-#else
-
-	static const uint8_t iret_insn[2] = { 0x48, 0xcf };	/* iretq */
-
-	return (bcmp(pc, iret_insn, sizeof (iret_insn)) == 0);
-
-#endif	/* __xpv */
+	return (bcmp(pc, iretq_insn, sizeof (iretq_insn)) == 0);
 }
 
 
 /*
  * Test to see if the instruction is part of _sys_rtt (or the KPTI trampolines
  * which are used by _sys_rtt).
- *
- * Again on the hypervisor if we try to IRET to user land with a bad code
- * or stack selector we will get vectored through xen_failsafe_callback.
- * In which case we assume we got here via _sys_rtt since we only allow
- * IRET to user land to take place in _sys_rtt.
  */
 static int
 instr_is_sys_rtt(caddr_t pc)
 {
 	extern void _sys_rtt(), _sys_rtt_end();
 
-#if !defined(__xpv)
 	extern void tr_sysc_ret_start(), tr_sysc_ret_end();
 	extern void tr_intr_ret_start(), tr_intr_ret_end();
 
@@ -1715,7 +1683,6 @@ instr_is_sys_rtt(caddr_t pc)
 	if ((uintptr_t)pc >= (uintptr_t)tr_intr_ret_start &&
 	    (uintptr_t)pc <= (uintptr_t)tr_intr_ret_end)
 		return (1);
-#endif
 
 	if ((uintptr_t)pc < (uintptr_t)_sys_rtt ||
 	    (uintptr_t)pc > (uintptr_t)_sys_rtt_end)
@@ -1773,7 +1740,7 @@ kern_gpfault(struct regs *rp)
 	 * based on the order in which the stack is deconstructed in
 	 * _sys_rtt. Ew.
 	 */
-	if (instr_is_iret(pc)) {
+	if (instr_is_iretq(pc)) {
 		/*
 		 * We took the #gp while trying to perform the IRET.
 		 * This means that either %cs or %ss are bad.
@@ -1873,7 +1840,6 @@ kern_gpfault(struct regs *rp)
  * dump_tss() - Display the TSS structure
  */
 
-#if !defined(__xpv)
 
 static void
 dump_tss(void)
@@ -1894,7 +1860,6 @@ dump_tss(void)
 	printf(tss_fmt, "tss_ist7", (void *)tss->tss_ist7);
 }
 
-#endif	/* !__xpv */
 
 #if defined(TRAPTRACE)
 
@@ -2135,10 +2100,8 @@ panic_showtrap(struct panic_trap_info *tip)
 	dump_ttrace();
 #endif
 
-#if !defined(__xpv)
 	if (tip->trap_type == T_DBLFLT)
 		dump_tss();
-#endif
 }
 
 void

@@ -23,6 +23,10 @@
  * Use is subject to license terms.
  */
 
+/*
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ */
+
 #ifndef	_SYS_DDI_ISA_H
 #define	_SYS_DDI_ISA_H
 
@@ -576,7 +580,6 @@ boolean_t i_ddi_copybuf_required(ddi_dma_attr_t *attrp);
 size_t i_ddi_copybuf_size();
 uint32_t i_ddi_dma_max(dev_info_t *dip, ddi_dma_attr_t *attrp);
 
-/* handles case of running on top of hypervisor */
 pfn_t i_ddi_paddr_to_pfn(paddr_t paddr);
 
 #endif	/* __STDC__ */

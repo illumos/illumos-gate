@@ -26,6 +26,7 @@
 
 /*
  * Copyright (c) 2011, Joyent, Inc. All rights reserved.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #include <sys/dtrace.h>
@@ -375,15 +376,10 @@ dtrace_safe_defer_signal(void)
 
 /*
  * Additional artificial frames for the machine type. For i86pc, we're already
- * accounted for, so return 0. On the hypervisor, we have an additional frame
- * (xen_callback_handler).
+ * accounted for, so return 0.
  */
 int
 dtrace_mach_aframes(void)
 {
-#ifdef __xpv
-	return (1);
-#else
 	return (0);
-#endif
 }

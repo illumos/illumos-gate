@@ -24,6 +24,7 @@
  *
  * Copyright 2018 Joyent, Inc.
  * Copyright 2022 Tintri by DDN, Inc. All rights reserved.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef _SYS_MACH_MMU_H
@@ -51,7 +52,7 @@ extern "C" {
  * This is:
  *	The kernel nucleus pagesizes, ie: bi->bi_kseg_size
  *	The grub 64 bit file load address (see multiboot header in dboot_grub.s)
- *	The grub 32 bit and hypervisor physical load addresses of
+ *	The grub 32 bit physical load addresses of
  *	    the kernel text/data (see Mapfile.unix)
  */
 #define	FOUR_MEG	(4 * 1024 * 1024)
@@ -154,11 +155,7 @@ extern void mmu_invlpg(caddr_t);
 
 #endif
 
-#ifdef __xpv
-#include <sys/xen_mmu.h>
-#else
 #include <sys/pc_mmu.h>
-#endif
 
 /*
  * The software extraction for a single Page Table Entry will always

@@ -28,6 +28,7 @@
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2012 Nexenta Systems, Inc.  All rights reserved.
  * Copyright 2023 Oxide Computer Company
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #include <sys/param.h>
@@ -458,12 +459,6 @@ getuserpc(void)
  * Since struct regs stores each 16-bit segment register as a 32-bit greg_t, we
  * also explicitly zero the top 16 bits since they may be coming from the
  * user's address space via setcontext(2) or /proc.
- *
- * Note about null selector. When running on the hypervisor if we allow a
- * process to set its %cs to null selector with RPL of 0 the hypervisor will
- * crash the domain. If running on bare metal we would get a #gp fault and
- * be able to kill the process and continue on. Therefore we make sure to
- * force RPL to SEL_UPL even for null selector when setting %cs.
  */
 
 #if defined(IS_CS) || defined(IS_NOT_CS)

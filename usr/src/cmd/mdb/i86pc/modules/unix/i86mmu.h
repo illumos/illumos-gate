@@ -23,6 +23,7 @@
  * Use is subject to license terms.
  *
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef	_I86MMU_H
@@ -63,7 +64,6 @@ extern int memseg_walk_init(mdb_walk_state_t *);
 extern int memseg_walk_step(mdb_walk_state_t *);
 extern void memseg_walk_fini(mdb_walk_state_t *);
 
-extern void free_mmu(void);
 
 #ifdef	__cplusplus
 }
