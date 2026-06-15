@@ -28,6 +28,10 @@
  * Use is subject to license terms.
  */
 
+/*
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ */
+
 
 /*
  *
@@ -56,7 +60,7 @@
 #if defined(IBHOSTS_NAMING)
 void dapli_assign_hca_ip_address(
 	DAPL_HCA		*hca_ptr,
-	char 			*device_name);
+	char			*device_name);
 #endif /* IBHOSTS_NAMING */
 
 static void dapli_hca_cleanup(DAPL_HCA *hca_ptr, DAT_BOOLEAN dec_ref);
@@ -75,7 +79,6 @@ dapl_ro_disallowed(void)
 {
 	static const char * const non_ro_capable_platforms[] = {
 		"i86pc",
-		"i86xpv",
 		"SUNW,Sun-Fire-V215",
 		"SUNW,Sun-Fire-V245",
 		"SUNW,Sun-Fire-V445",
@@ -160,11 +163,11 @@ dapl_ro_disallowed(void)
  *	ia_handle
  *
  * Return Values:
- * 	DAT_SUCCESS
- * 	DAT_INSUFFICIENT_RESOURCES
- * 	DAT_INVALID_PARAMETER
- * 	DAT_INVALID_HANDLE
- * 	DAT_NAME_NOT_FOUND	(returned by dat registry if necessary)
+ *	DAT_SUCCESS
+ *	DAT_INSUFFICIENT_RESOURCES
+ *	DAT_INVALID_PARAMETER
+ *	DAT_INVALID_HANDLE
+ *	DAT_NAME_NOT_FOUND	(returned by dat registry if necessary)
  */
 DAT_RETURN
 dapl_ia_open(
@@ -459,7 +462,7 @@ dapli_hca_cleanup(
 #if defined(IBHOSTS_NAMING)
 
 char *dapli_get_adapter_num(
-	char 			*device_name);
+	char			*device_name);
 
 void dapli_setup_dummy_addr(
 	IN  DAPL_HCA		*hca_ptr,
@@ -494,20 +497,20 @@ void dapli_setup_dummy_addr(
  *	device_name		Name of device as reported by the provider
  *
  * Output:
- * 	none
+ *	none
  *
  * Returns:
- * 	char * to string number
+ *	char * to string number
  */
 void
 dapli_assign_hca_ip_address(
 	DAPL_HCA		*hca_ptr,
-	char 			*device_name)
+	char			*device_name)
 {
 	char		*adapter_num;
 #define	NAMELEN	128
 	struct addrinfo	*addr;
-	char 		hostname[NAMELEN];
+	char		hostname[NAMELEN];
 	char		*str;
 	int		rc;
 
@@ -568,10 +571,10 @@ dapli_assign_hca_ip_address(
  *	rhost_name		Name of remote adapter
  *
  * Output:
- * 	none
+ *	none
  *
  * Returns:
- * 	none
+ *	none
  */
 void
 dapli_setup_dummy_addr(
@@ -598,14 +601,14 @@ dapli_setup_dummy_addr(
  *	device_name		Name of device as reported by the provider
  *
  * Output:
- * 	none
+ *	none
  *
  * Returns:
- * 	char * to string number
+ *	char * to string number
  */
 char *
 dapli_get_adapter_num(
-	char 		*device_name)
+	char		*device_name)
 {
 	static char	*zero = "0";
 	char		*p;
