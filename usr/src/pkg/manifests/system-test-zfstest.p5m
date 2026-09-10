@@ -1753,7 +1753,13 @@ file \
     path=opt/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize.kshlib \
     mode=0444
 file \
+    path=opt/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_4kn \
+    mode=0555
+file \
     path=opt/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_attach_detach_add_remove \
+    mode=0555
+file \
+    path=opt/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_chunk_size \
     mode=0555
 file \
     path=opt/zfs-tests/tests/functional/cli_root/zpool_initialize/zpool_initialize_import_export \

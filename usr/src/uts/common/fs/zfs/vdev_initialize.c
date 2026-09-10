@@ -41,7 +41,14 @@ uint64_t zfs_initialize_value = 0xdeadbeefdeadbeefULL;
 /* maximum number of I/Os outstanding per leaf vdev */
 int zfs_initialize_limit = 1;
 
-/* size of initializing writes; default 1MiB, see zfs_remove_max_segment */
+/*
+ * Size of initializing writes; default 1MiB, see zfs_remove_max_segment.
+ * Each device's initializing thread samples this value when it starts,
+ * including when initializing is resumed. The effective size is clamped to
+ * the range from the top-level vdev's sector size (2^ashift bytes) to 16MiB,
+ * and rounded down to a multiple of that sector size. Changes do not affect
+ * threads that are already running.
+ */
 unsigned long zfs_initialize_chunk_size = 1024 * 1024;
 
 static boolean_t
@@ -260,13 +267,25 @@ vdev_initialize_block_fill(void *buf, size_t len, void *unused)
 }
 
 static abd_t *
-vdev_initialize_block_alloc()
+vdev_initialize_block_alloc(vdev_t *vd)
 {
-	/* Allocate ABD for filler data */
-	abd_t *data = abd_alloc_for_io(zfs_initialize_chunk_size, B_FALSE);
+	/*
+	 * Use the top-level vdev's ashift: the ranges we write are aligned
+	 * to it, and it is never smaller than any child's sector size. A
+	 * leaf's own vdev_ashift can be smaller.
+	 */
+	uint64_t align = 1ULL << vd->vdev_top->vdev_ashift;
+	uint64_t chunk_size = zfs_initialize_chunk_size;
 
-	ASSERT0(zfs_initialize_chunk_size % sizeof (uint64_t));
-	(void) abd_iterate_func(data, 0, zfs_initialize_chunk_size,
+	/* Snapshot and normalize the tunable for this initialization thread. */
+	chunk_size = MIN(MAX(chunk_size, align), SPA_MAXBLOCKSIZE);
+	chunk_size = P2ALIGN_TYPED(chunk_size, align, uint64_t);
+
+	/* Allocate ABD for filler data */
+	abd_t *data = abd_alloc_for_io(chunk_size, B_FALSE);
+
+	ASSERT0(chunk_size % align);
+	(void) abd_iterate_func(data, 0, chunk_size,
 	    vdev_initialize_block_fill, NULL);
 
 	return (data);
@@ -284,6 +303,7 @@ vdev_initialize_ranges(vdev_t *vd, abd_t *data)
 	range_tree_t *rt = vd->vdev_initialize_tree;
 	zfs_btree_t *bt = &rt->rt_root;
 	zfs_btree_index_t where;
+	uint64_t chunk_size = data->abd_size;
 
 	for (range_seg_t *rs = zfs_btree_first(bt, &where); rs != NULL;
 	    rs = zfs_btree_next(bt, &where, &where)) {
@@ -291,16 +311,15 @@ vdev_initialize_ranges(vdev_t *vd, abd_t *data)
 
 		/* Split range into legally-sized physical chunks */
 		uint64_t writes_required =
-		    ((size - 1) / zfs_initialize_chunk_size) + 1;
+		    ((size - 1) / chunk_size) + 1;
 
 		for (uint64_t w = 0; w < writes_required; w++) {
 			int error;
 
 			error = vdev_initialize_write(vd,
 			    VDEV_LABEL_START_SIZE + rs_get_start(rs, rt) +
-			    (w * zfs_initialize_chunk_size),
-			    MIN(size - (w * zfs_initialize_chunk_size),
-			    zfs_initialize_chunk_size), data);
+			    (w * chunk_size),
+			    MIN(size - (w * chunk_size), chunk_size), data);
 			if (error != 0)
 				return (error);
 		}
@@ -404,6 +423,14 @@ vdev_initialize_load(vdev_t *vd)
 			vd->vdev_initialize_last_offset = 0;
 			err = 0;
 		}
+		/*
+		 * Resume from a sector boundary: an initialize that ran with
+		 * a chunk size that was not a multiple of the top-level
+		 * sector size may have stopped in the middle of a sector.
+		 */
+		vd->vdev_initialize_last_offset = P2ALIGN_TYPED(
+		    vd->vdev_initialize_last_offset,
+		    1ULL << vd->vdev_top->vdev_ashift, uint64_t);
 	}
 
 	vdev_initialize_calculate_progress(vd);
@@ -476,7 +503,7 @@ vdev_initialize_thread(void *arg)
 	vd->vdev_initialize_last_offset = 0;
 	VERIFY0(vdev_initialize_load(vd));
 
-	abd_t *deadbeef = vdev_initialize_block_alloc();
+	abd_t *deadbeef = vdev_initialize_block_alloc(vd);
 
 	vd->vdev_initialize_tree = range_tree_create(NULL, RANGE_SEG64, NULL,
 	    0, 0);

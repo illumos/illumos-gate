@@ -409,7 +409,9 @@ pre =
 post =
 
 [tests/functional/cli_root/zpool_initialize]
-tests = ['zpool_initialize_attach_detach_add_remove',
+tests = ['zpool_initialize_4kn',
+    'zpool_initialize_attach_detach_add_remove',
+    'zpool_initialize_chunk_size',
     'zpool_initialize_import_export',
     'zpool_initialize_offline_export_import_online',
     'zpool_initialize_online_offline',
