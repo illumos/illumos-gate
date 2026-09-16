@@ -22,6 +22,7 @@
 /*
  * Copyright 2016 Nexenta Systems, Inc.  All rights reserved.
  * Copyright 2020 RackTop Systems, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 /*
@@ -397,8 +398,10 @@ xdr_inline_decode_nfs_fh4(uint32_t *ptr, nfs_fh4_fmt_t *fhp, uint32_t fhsize)
 	/*
 	 * Make sure the client isn't sending us a bogus length for fh4_data.
 	 */
-	if (fhsize < dsize)
+	if (fhsize < dsize || dsize > NFS_FH4MAXDATA) {
+		DTRACE_PROBE1(xdr__e__fh4_len, uint32_t, dsize);
 		return (FALSE);
+	}
 	bcopy(bp, fhp->fh4_data, dsize);
 	bp += dsize;
 	fhsize -= dsize;
@@ -415,8 +418,10 @@ xdr_inline_decode_nfs_fh4(uint32_t *ptr, nfs_fh4_fmt_t *fhp, uint32_t fhsize)
 	/*
 	 * Make sure the client isn't sending us a bogus length for fh4_xdata.
 	 */
-	if (fhsize < dsize)
+	if (fhsize < dsize || dsize > NFS_FH4MAXDATA) {
+		DTRACE_PROBE1(xdr__e__fh4_xlen, uint32_t, dsize);
 		return (FALSE);
+	}
 	bcopy(bp, fhp->fh4_xdata, dsize);
 	fhsize -= dsize;
 	bp += dsize;
@@ -535,6 +540,8 @@ xdr_inline_encode_nfs_fh4(uint32_t **ptrp, uint32_t *ptr_redzone,
 
 	fsize = fhp->fh4_len < NFS_FHMAXDATA ? NFS_FHMAXDATA : fhp->fh4_len;
 	xsize = fhp->fh4_xlen < NFS_FHMAXDATA ? NFS_FHMAXDATA : fhp->fh4_xlen;
+	ASSERT3U(fsize, <=, NFS_FH4MAXDATA);
+	ASSERT3U(xsize, <=, NFS_FH4MAXDATA);
 
 	/*
 	 * First get the initial and variable sized part of the filehandle.

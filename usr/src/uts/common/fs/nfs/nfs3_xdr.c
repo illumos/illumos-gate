@@ -28,6 +28,7 @@
 
 /*
  * Copyright (c) 2013 by Delphix. All rights reserved.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/param.h>
@@ -202,8 +203,10 @@ xdr_inline_decode_nfs_fh3(uint32_t *ptr, nfs_fh3 *fhp, uint32_t fhsize)
 	/*
 	 * Make sure the client isn't sending us a bogus length for fh3x_data.
 	 */
-	if (fhsize < dsize)
+	if (fhsize < dsize || dsize > NFS_FH3MAXDATA) {
+		DTRACE_PROBE1(xdr__e__fh3_len, uint32_t, dsize);
 		return (FALSE);
+	}
 	bcopy(bp, fhp->fh3_data, dsize);
 	bp += dsize;
 	fhsize -= dsize;
@@ -220,8 +223,10 @@ xdr_inline_decode_nfs_fh3(uint32_t *ptr, nfs_fh3 *fhp, uint32_t fhsize)
 	/*
 	 * Make sure the client isn't sending us a bogus length for fh3x_xdata.
 	 */
-	if (fhsize < dsize)
+	if (fhsize < dsize || dsize > NFS_FH3MAXDATA) {
+		DTRACE_PROBE1(xdr__e__fh3_xlen, uint32_t, dsize);
 		return (FALSE);
+	}
 	bcopy(bp, fhp->fh3_xdata, dsize);
 	fhsize -= dsize;
 	bp += dsize;
@@ -324,6 +329,8 @@ xdr_inline_encode_nfs_fh3(uint32_t **ptrp, uint32_t *ptr_redzone,
 
 	fsize = fhp->fh3_len < NFS_FHMAXDATA ? NFS_FHMAXDATA : fhp->fh3_len;
 	xsize = fhp->fh3_xlen < NFS_FHMAXDATA ? NFS_FHMAXDATA : fhp->fh3_xlen;
+	ASSERT3U(fsize, <=, NFS_FH3MAXDATA);
+	ASSERT3U(xsize, <=, NFS_FH3MAXDATA);
 
 	/*
 	 * First get the initial and variable sized part of the filehandle.
