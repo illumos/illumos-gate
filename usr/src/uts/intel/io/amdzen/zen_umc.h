@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #ifndef _ZEN_UMC_H
@@ -659,6 +659,38 @@ typedef enum zen_umc_decode_failure {
 	 * or secondary.
 	 */
 	ZEN_UMC_DECODE_F_NO_CS_BASE_MATCH,
+	/*
+	 * Indicates that we could not find a valid DRAM rule in the UMC whose
+	 * offset region contains the normalized address.
+	 */
+	ZEN_UMC_DECODE_F_NORM_NO_UMC_RULE,
+	/*
+	 * Indicates that the UMC's DRAM rule did not correspond to any DRAM
+	 * rule in the CCM (DF-wide) rule set.
+	 */
+	ZEN_UMC_DECODE_F_NORM_NO_DF_RULE,
+	/*
+	 * Given a candidate DF rule for a normalized address which has
+	 * remapping enabled, this indicates we couldn't find a remap entry
+	 * corresponding to the channel.
+	 */
+	ZEN_UMC_DECODE_F_NORM_NO_REMAP_ENTRY,
+	/*
+	 * Indicates that the channel is not a valid target of a candidate DF
+	 * rule: its fabric ID is below the rule's destination.
+	 */
+	ZEN_UMC_DECODE_F_NORM_FABID_RULE_MISMATCH,
+	/*
+	 * Indicates that the channel is not a valid target of a candidate DF
+	 * rule: the resulting interleave IDs exceed what the rule can address
+	 */
+	ZEN_UMC_DECODE_F_NORM_ILEAVE_RULE_MISMATCH,
+	/*
+	 * Indicates that the system address we constructed from the normalized
+	 * address did not decode back to the same channel and normalized
+	 * address.
+	 */
+	ZEN_UMC_DECODE_F_NORM_ROUNDTRIP,
 } zen_umc_decode_failure_t;
 
 /*
@@ -708,6 +740,13 @@ typedef struct zen_umc_decoder {
  */
 extern boolean_t zen_umc_decode_pa(const zen_umc_t *, const uint64_t,
     zen_umc_decoder_t *);
+extern boolean_t zen_umc_decode_norm_addr(const zen_umc_t *,
+    const zen_umc_chan_t *, const uint64_t, zen_umc_decoder_t *);
+extern const zen_umc_chan_t *zen_umc_find_chan_by_id(const zen_umc_t *,
+    uint32_t, uint32_t, uint32_t);
+
+extern const char *zen_umc_decode_strerror(zen_umc_decode_failure_t);
+extern const char *zen_umc_decode_strenum(zen_umc_decode_failure_t);
 
 /*
  * Encoding and decoding
