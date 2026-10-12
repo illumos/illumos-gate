@@ -2863,8 +2863,6 @@ icmp_pkt(mblk_t *mp, void *stuff, size_t len, ip_recv_attr_t *ira)
 		 *
 		 * ALSO NOTE: "inner_ip6h" is the inner packet header, v4 or v6.
 		 */
-		ip6_t *inner_ip6h = (ip6_t *)((uchar_t *)ipha + len_needed);
-
 		if (!pullupmsg(mp, -1)) {
 			BUMP_MIB(&ipst->ips_ip_mib, ipIfStatsOutDiscards);
 			ip_drop_output("ipIfStatsOutDiscards", mp, NULL);
@@ -2872,6 +2870,7 @@ icmp_pkt(mblk_t *mp, void *stuff, size_t len, ip_recv_attr_t *ira)
 			return;
 		}
 		ipha = (ipha_t *)mp->b_rptr;
+		ip6_t *inner_ip6h = (ip6_t *)((uchar_t *)ipha + len_needed);
 
 		if (ipha->ipha_protocol == IPPROTO_ENCAP) {
 			/*
