@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2024 Racktop Systems, Inc.
+ * Copyright 2024-2026 RackTop Systems Inc.
  */
 
 #ifndef	_MFI_H
@@ -195,6 +195,7 @@ typedef struct mfi_progress		mfi_progress_t;
 #define	MFI_STAT_I2C_ERRORS_DETECTED		0x37
 #define	MFI_STAT_PCI_ERRORS_DETECTED		0x38
 #define	MFI_STAT_CONFIG_SEQ_MISMATCH		0x67
+#define	MFI_STAT_NOT_POSSIBLE			0x76
 
 #define	MFI_STAT_INVALID_STATUS			0xFF
 
@@ -219,6 +220,7 @@ typedef struct mfi_progress		mfi_progress_t;
 #define	MFI_DCMD_FLASH_FW_FLASH			0x010f0300
 #define	MFI_DCMD_FLASH_FW_CLOSE			0x010f0400
 #define	MFI_DCMD_SYSTEM_PD_MAP_GET_INFO		0x0200e102
+#define	MFI_DCMD_DRV_GET_TARGET_PROP		0x0200e103
 #define	MFI_DCMD_PD_GET_LIST			0x02010000
 #define	MFI_DCMD_PD_LIST_QUERY			0x02010100
 #define	MFI_DCMD_PD_GET_INFO			0x02020000
@@ -294,7 +296,9 @@ union mfi_cap {
 		uint32_t mc_support_security_protocol_cmds_fw:1;
 		uint32_t mc_support_ext_queue_depth:1;
 		uint32_t mc_support_ext_io_size:1;
-		uint32_t mc_reserved:23;
+		uint32_t mc_reserved1:4;
+		uint32_t mc_support_64bit_mode:1;
+		uint32_t mc_reserved2:18;
 	};
 	uint32_t	mc_reg;
 };
@@ -823,6 +827,16 @@ struct mfi_progress {
 	uint16_t	mp_elapsed;
 };
 CTASSERT(sizeof (mfi_progress_t) == 4);
+
+/* Firmware returns zero when the target has no additional I/O size limit. */
+typedef struct mfi_target_props {
+	uint32_t tp_max_io_size_kb;
+	uint32_t tp_device_qdepth;
+	uint32_t tp_sector_size;
+	uint8_t tp_reset_tmo;
+	uint8_t tp_reserved[499];
+} mfi_target_props_t;
+CTASSERT(sizeof (mfi_target_props_t) == 512);
 
 #pragma pack(0)
 

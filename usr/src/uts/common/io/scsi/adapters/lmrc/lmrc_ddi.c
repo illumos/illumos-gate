@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2024 Racktop Systems, Inc.
+ * Copyright 2024-2026 RackTop Systems Inc.
  */
 
 /*
@@ -151,14 +151,16 @@
  * DMA considerations:
  * -------------------
  *
- * Most of the MPT structures can hold a 64bit physical address for DMA, but
- * some don't. Additionally, the hardware may indicate that it doesn't handle
- * 64bit DMA, even though the structures could hold an address this wide.
+ * Data buffers use 64bit IEEE SGEs with DMA addresses limited to 63 bits,
+ * independently of the firmware's support for wide internal DMA addresses.
+ * Internal buffers use the same limit only when scratchpad 1 advertises that
+ * support; otherwise they must remain below 4GB. Normal SCSI sense buffers
+ * always remain below 4GB because IOC init leaves SenseBufferAddressHigh zero.
  *
- * Consequently, the driver keeps two sets of DMA attributes in its soft state,
- * one decidedly for 32bit DMA and another one for all other uses which could
- * potentially support 64bit DMA. The latter will be modified to fit what the
- * hardware actually supports.
+ * The driver keeps separate DMA attributes for data buffers, internal buffers,
+ * and buffers that always require 32bit addresses. Internal allocations use a
+ * single cookie and a 4GB segment boundary so their upper 32 bits cannot change
+ * within an allocation.
  *
  *
  * Interrupt considerations:
@@ -173,6 +175,15 @@
  * claims to support, and the number of interrupt vectors we can allocate. It is
  * expected that the hardware will support much more queues and interrupt
  * vectors than what the OS gives us by default.
+ *
+ * SCSI packet callbacks run on a separate taskq. A target driver may call
+ * tran_reset() from its callback, which waits for a task management reply.
+ * Waiting in the interrupt thread would block interrupts at the same or lower
+ * IPL on that CPU, including the interrupt needed to complete the reset.
+ * Management replies are handled directly by the interrupt handler so they
+ * can wake packet callbacks even when all completion workers are waiting.
+ * The completion taskq is separate from the taskq used for device discovery
+ * and controller events, which can themselves wait for SCSI I/O.
  *
  *
  * Locking considerations:
@@ -260,7 +271,7 @@ void *lmrc_state;
 static const ddi_dma_attr_t lmrc_dma_attr = {
 	.dma_attr_version =		DMA_ATTR_V0,
 	.dma_attr_addr_lo =		0x00000000,
-	.dma_attr_addr_hi =		0xFFFFFFFFFFFFFFFF,
+	.dma_attr_addr_hi =		0x7FFFFFFFFFFFFFFF,
 	.dma_attr_count_max =		0xFFFFFFFF,
 	.dma_attr_align =		8,
 	.dma_attr_burstsizes =		0x7,
@@ -328,6 +339,7 @@ lmrc_ctrl_attach(dev_info_t *dip)
 
 	lmrc->l_acc_attr = lmrc_acc_attr;
 	lmrc->l_dma_attr = lmrc_dma_attr;
+	lmrc->l_data_dma_attr = lmrc_dma_attr;
 	lmrc->l_dma_attr_32 = lmrc_dma_attr;
 
 	lmrc_fm_init(lmrc);
@@ -342,7 +354,7 @@ lmrc_ctrl_attach(dev_info_t *dip)
 
 	lmrc->l_dma_attr_32.dma_attr_addr_hi = 0xFFFFFFFF;
 
-	/* Restrict all DMA to the lower 32bit address space if necessary. */
+	/* Restrict internal DMA to 32bit addresses if firmware requires it. */
 	if (!lmrc->l_64bit_dma_support)
 		lmrc->l_dma_attr.dma_attr_addr_hi = 0xFFFFFFFF;
 
@@ -411,6 +423,16 @@ lmrc_ctrl_attach(dev_info_t *dip)
 	if (lmrc_fw_init(lmrc) != DDI_SUCCESS)
 		goto fail;
 	INITLEVEL_SET(lmrc, LMRC_INITLEVEL_FW);
+
+	(void) snprintf(name, sizeof (name), "%s%d_comp",
+	    ddi_driver_name(dip), ddi_get_instance(dip));
+	lmrc->l_comp_taskq = taskq_create(name, lmrc->l_max_reply_queues,
+	    minclsyspri, 0, INT_MAX, TASKQ_PREPOPULATE);
+	if (lmrc->l_comp_taskq == NULL) {
+		dev_err(dip, CE_WARN, "failed to create completion taskq.");
+		goto fail;
+	}
+	INITLEVEL_SET(lmrc, LMRC_INITLEVEL_COMP_TASKQ);
 
 	if (lmrc_hba_attach(lmrc) != DDI_SUCCESS)
 		goto fail;
@@ -495,6 +517,11 @@ lmrc_cleanup(lmrc_t *lmrc, boolean_t failed)
 	if (INITLEVEL_ACTIVE(lmrc, LMRC_INITLEVEL_TASKQ)) {
 		taskq_destroy(lmrc->l_taskq);
 		INITLEVEL_CLEAR(lmrc, LMRC_INITLEVEL_TASKQ);
+	}
+
+	if (INITLEVEL_ACTIVE(lmrc, LMRC_INITLEVEL_COMP_TASKQ)) {
+		taskq_destroy(lmrc->l_comp_taskq);
+		INITLEVEL_CLEAR(lmrc, LMRC_INITLEVEL_COMP_TASKQ);
 	}
 
 	if (INITLEVEL_ACTIVE(lmrc, LMRC_INITLEVEL_NODE)) {
@@ -860,6 +887,7 @@ lmrc_fm_init(lmrc_t *lmrc)
 		return;
 
 	lmrc->l_dma_attr.dma_attr_flags = DDI_DMA_FLAGERR;
+	lmrc->l_data_dma_attr.dma_attr_flags = DDI_DMA_FLAGERR;
 	lmrc->l_dma_attr_32.dma_attr_flags = DDI_DMA_FLAGERR;
 	lmrc->l_acc_attr.devacc_attr_access = DDI_FLAGERR_ACC;
 
@@ -1032,7 +1060,7 @@ lmrc_free_mpt_cmds(lmrc_t *lmrc, const size_t ncmd)
 		kmem_free(cmd, sizeof (lmrc_mpt_cmd_t));
 		count++;
 	}
-	VERIFY3U(count, ==, ncmd);
+	VERIFY3U(count, <=, ncmd);
 	VERIFY(list_is_empty(&lmrc->l_mpt_cmd_list));
 
 	kmem_free(lmrc->l_mpt_cmds, ncmd * sizeof (lmrc_mpt_cmd_t *));
@@ -1107,7 +1135,7 @@ lmrc_free_mfi_cmds(lmrc_t *lmrc, const size_t ncmd)
 		kmem_free(mfi, sizeof (lmrc_mfi_cmd_t));
 		count++;
 	}
-	VERIFY3U(count, ==, ncmd);
+	VERIFY3U(count, <=, ncmd);
 	VERIFY(list_is_empty(&lmrc->l_mfi_cmd_list));
 
 	kmem_free(lmrc->l_mfi_cmds, ncmd * sizeof (lmrc_mfi_cmd_t *));

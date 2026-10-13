@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2024 Racktop Systems, Inc.
+ * Copyright 2024-2026 RackTop Systems Inc.
  */
 #ifndef _LMRC_H
 #define	_LMRC_H
@@ -77,6 +77,7 @@ enum lmrc_init_level {
 	LMRC_INITLEVEL_FW =		(1 << 12),
 	LMRC_INITLEVEL_RAID =		(1 << 13),
 	LMRC_INITLEVEL_PHYS =		(1 << 14),
+	LMRC_INITLEVEL_COMP_TASKQ =	(1 << 15),
 };
 
 #define	INITLEVEL_SET(_lmrc, name)				\
@@ -151,6 +152,8 @@ struct lmrc_mfi_cmd {
 struct lmrc_scsa_cmd {
 	lmrc_mpt_cmd_t		*sc_mpt;
 	lmrc_tgt_t		*sc_tgt;
+	struct scsi_pkt		*sc_next;
+	taskq_ent_t		sc_comp_tqent;
 };
 
 struct lmrc_tgt {
@@ -159,6 +162,7 @@ struct lmrc_tgt {
 	list_t			tgt_mpt_active;
 	lmrc_t			*tgt_lmrc;
 	uint16_t		tgt_dev_id;
+	uint32_t		tgt_max_xfer;	/* bytes */
 	uint8_t			tgt_type;
 	uint8_t			tgt_interconnect_type;
 	uint64_t		tgt_wwn;
@@ -212,6 +216,7 @@ struct lmrc {
 	/* Controller HW/FW properties */
 	boolean_t		l_disable_online_ctrl_reset;
 	boolean_t		l_fw_fault;
+	boolean_t		l_recovering;
 	boolean_t		l_fw_msix_enabled;
 	boolean_t		l_fw_sync_cache_support;
 	size_t			l_fw_supported_vd_count;
@@ -226,6 +231,7 @@ struct lmrc {
 
 	size_t			l_max_reply_queues;
 	size_t			l_max_num_sge;
+	uint32_t		l_max_xfer;	/* bytes */
 	size_t			l_max_sge_in_main_msg;
 	size_t			l_max_sge_in_chain;
 
@@ -249,8 +255,10 @@ struct lmrc {
 	scsi_hba_tran_t		*l_hba_tran;
 	dev_info_t		*l_iport;
 	taskq_t			*l_taskq;
+	taskq_t			*l_comp_taskq;
 
 	ddi_dma_attr_t		l_dma_attr;
+	ddi_dma_attr_t		l_data_dma_attr;
 	ddi_dma_attr_t		l_dma_attr_32;
 	ddi_device_acc_attr_t	l_acc_attr;
 	caddr_t			l_regmap;

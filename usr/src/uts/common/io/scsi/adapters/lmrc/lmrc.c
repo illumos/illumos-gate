@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2024 Racktop Systems, Inc.
+ * Copyright 2024-2026 RackTop Systems Inc.
  */
 
 /*
@@ -45,6 +45,7 @@
 static uint32_t lmrc_read_reg(lmrc_t *, uint32_t);
 static void lmrc_write_reg(lmrc_t *, uint32_t, uint32_t);
 static int lmrc_transition_to_ready(lmrc_t *);
+static void lmrc_reset_reply_desc(lmrc_t *);
 static void lmrc_process_mptmfi_passthru(lmrc_t *, lmrc_mpt_cmd_t *);
 static int lmrc_poll_mfi(lmrc_t *, lmrc_mfi_cmd_t *, uint8_t);
 static boolean_t lmrc_check_fw_fault(lmrc_t *);
@@ -230,6 +231,19 @@ lmrc_build_atomic_request(lmrc_t *lmrc, lmrc_mpt_cmd_t *mpt, uint8_t flags)
 }
 
 /*
+ * Reset reply descriptor ownership before giving the queue back to firmware.
+ */
+static void
+lmrc_reset_reply_desc(lmrc_t *lmrc)
+{
+	bzero(lmrc->l_last_reply_idx, sizeof (*lmrc->l_last_reply_idx) *
+	    lmrc->l_max_reply_queues);
+	memset(lmrc->l_reply_dma.ld_buf, -1, lmrc->l_reply_dma.ld_len);
+	VERIFY3S(ddi_dma_sync(lmrc->l_reply_dma.ld_hdl, 0,
+	    lmrc->l_reply_dma.ld_len, DDI_DMA_SYNC_FORDEV), ==, DDI_SUCCESS);
+}
+
+/*
  * Reply Processing
  *
  * The controller will post replies to completed requests in the DMA memory
@@ -307,6 +321,35 @@ lmrc_write_rphi(lmrc_t *lmrc, uint32_t queue)
 }
 
 /*
+ * Firmware can refuse START STOP UNIT with MFI_STAT_NOT_POSSIBLE. Report
+ * the refusal as a command error so that callers can handle it without
+ * transport recovery. This status provides no ASC/ASCQ, so do not infer a
+ * more specific reason for the refusal.
+ */
+static void
+lmrc_start_stop_not_possible(struct scsi_pkt *pkt)
+{
+	struct scsi_arq_status *arq = (struct scsi_arq_status *)pkt->pkt_scbp;
+	struct scsi_extended_sense *sense = &arq->sts_sensedata;
+
+	ASSERT3U(pkt->pkt_scblen, >=, sizeof (*arq));
+	bzero(arq, sizeof (*arq));
+	arq->sts_status.sts_chk = 1;
+	arq->sts_rqpkt_reason = CMD_CMPLT;
+	arq->sts_rqpkt_state = STATE_GOT_BUS | STATE_GOT_TARGET |
+	    STATE_SENT_CMD | STATE_XFERRED_DATA | STATE_GOT_STATUS;
+	sense->es_class = CLASS_EXTENDED_SENSE;
+	sense->es_code = CODE_FMT_FIXED_CURRENT;
+	sense->es_key = KEY_ILLEGAL_REQUEST;
+	sense->es_add_len = sizeof (*sense) - ADDL_SENSE_ADJUST;
+
+	pkt->pkt_reason = CMD_CMPLT;
+	pkt->pkt_state = STATE_GOT_BUS | STATE_GOT_TARGET | STATE_SENT_CMD |
+	    STATE_GOT_STATUS | STATE_ARQ_DONE;
+	pkt->pkt_resid = 0;
+}
+
+/*
  * lmrc_process_mpt_pkt
  *
  * Process a reply to a MPT IO request. Update the scsi_pkt according to status,
@@ -331,6 +374,7 @@ lmrc_process_mpt_pkt(lmrc_t *lmrc, struct scsi_pkt *pkt, uint8_t status,
 		break;
 
 	case MFI_STAT_SCSI_DONE_WITH_ERROR:
+	case MFI_STAT_SCSI_IO_FAILED:
 	case MFI_STAT_LD_LBA_OUT_OF_RANGE: {
 		struct scsi_arq_status *arq =
 		    (struct scsi_arq_status *)pkt->pkt_scbp;
@@ -352,6 +396,18 @@ lmrc_process_mpt_pkt(lmrc_t *lmrc, struct scsi_pkt *pkt, uint8_t status,
 		pkt->pkt_statistics = STAT_DISCON;
 		break;
 
+	case MFI_STAT_CONFIG_SEQ_MISMATCH:
+		pkt->pkt_reason = CMD_INCOMPLETE;
+		break;
+
+	case MFI_STAT_NOT_POSSIBLE:
+		if (pkt->pkt_cdblen == CDB_GROUP0 &&
+		    pkt->pkt_cdbp[0] == SCMD_START_STOP &&
+		    pkt->pkt_dma_len == 0 && ex_status == 0) {
+			lmrc_start_stop_not_possible(pkt);
+			break;
+		}
+		/* FALLTHROUGH */
 	default:
 		dev_err(lmrc->l_dip, CE_WARN, "!command failed, status = %x, "
 		    "ex_status = %x, cdb[0] = %x", status, ex_status,
@@ -419,6 +475,12 @@ lmrc_poll_for_reply(lmrc_t *lmrc, lmrc_mpt_cmd_t *mpt)
 	return (TRAN_ACCEPT);
 }
 
+static void
+lmrc_complete_pkt(void *arg)
+{
+	scsi_hba_pkt_comp(arg);
+}
+
 /*
  * lmrc_process_replies
  *
@@ -429,6 +491,8 @@ lmrc_process_replies(lmrc_t *lmrc, uint8_t queue)
 {
 	int nprocessed = 0;
 	Mpi2ReplyDescriptorsUnion_t *desc;
+	struct scsi_pkt *done = NULL;
+	struct scsi_pkt **tail = &done;
 
 	for (desc = lmrc_get_next_reply_desc(lmrc, queue);
 	    desc != NULL;
@@ -495,9 +559,13 @@ lmrc_process_replies(lmrc_t *lmrc, uint8_t queue)
 		mutex_exit(&mpt->mpt_lock);
 
 		if (pkt != NULL) {
+			lmrc_scsa_cmd_t *cmd = pkt->pkt_ha_private;
+
 			lmrc_tgt_rem_active_mpt(tgt, mpt);
 			atomic_dec_uint(&lmrc->l_fw_outstanding_cmds);
-			scsi_hba_pkt_comp(pkt);
+			cmd->sc_next = NULL;
+			*tail = pkt;
+			tail = &cmd->sc_next;
 		}
 
 		/* reset descriptor */
@@ -512,6 +580,23 @@ lmrc_process_replies(lmrc_t *lmrc, uint8_t queue)
 
 	if (nprocessed != 0 && nprocessed % LMRC_THRESHOLD_REPLY_COUNT != 0)
 		lmrc_write_rphi(lmrc, queue);
+
+	/*
+	 * Return the reply descriptors to firmware before running callbacks.
+	 * A callback can synchronously reset a target, so it must run outside
+	 * interrupt context. Each packet supplies its own taskq entry, avoiding
+	 * allocations or dispatch failures in the interrupt handler. The
+	 * callback may free or resubmit the packet; do not touch it after
+	 * dispatching it.
+	 */
+	while (done != NULL) {
+		struct scsi_pkt *pkt = done;
+		lmrc_scsa_cmd_t *cmd = pkt->pkt_ha_private;
+
+		done = cmd->sc_next;
+		taskq_dispatch_ent(lmrc->l_comp_taskq, lmrc_complete_pkt, pkt,
+		    TQ_NOSLEEP, &cmd->sc_comp_tqent);
+	}
 
 	return (DDI_INTR_CLAIMED);
 }
@@ -1009,8 +1094,10 @@ lmrc_reset_ctrl(lmrc_t *lmrc)
 			status = lmrc_read_reg(lmrc, MPI26_SCRATCHPAD0_OFFSET);
 			fw_state = LMRC_FW_STATE(status);
 
-			if (fw_state <= LMRC_FW_STATE_FW_INIT)
+			if (fw_state <= LMRC_FW_STATE_FW_INIT) {
 				delay(drv_usectohz(100 * MILLISEC));
+				max_wait--;
+			}
 		} while (fw_state <= LMRC_FW_STATE_FW_INIT && max_wait > 0);
 
 		if (fw_state <= LMRC_FW_STATE_FW_INIT) {
@@ -1180,7 +1267,8 @@ lmrc_thread(void *arg)
 		if (lmrc->l_thread_stop)
 			continue;
 
-		lmrc->l_fw_fault = lmrc_check_fw_fault(lmrc);
+		if (!lmrc->l_recovering)
+			lmrc->l_fw_fault = lmrc_check_fw_fault(lmrc);
 
 		/*
 		 * Check all targets for timed-out commands. If we find any
@@ -1200,9 +1288,11 @@ lmrc_thread(void *arg)
 		/*
 		 * If the FW is faulted, try to recover by performing a reset.
 		 */
-		if (lmrc->l_fw_fault) {
+		if (lmrc->l_fw_fault || lmrc->l_recovering) {
 			int ret;
 
+			lmrc->l_recovering = B_TRUE;
+			lmrc->l_fw_fault = B_TRUE;
 			lmrc_disable_intr(lmrc);
 
 			/*
@@ -1227,18 +1317,45 @@ lmrc_thread(void *arg)
 			if (lmrc_transition_to_ready(lmrc) != DDI_SUCCESS)
 				continue;
 
+			lmrc_reset_reply_desc(lmrc);
+
 			if (lmrc_ioc_init(lmrc) != DDI_SUCCESS)
 				continue;
 
 			lmrc_enable_intr(lmrc);
 
+			/*
+			 * Internal commands need l_fw_fault clear while
+			 * l_recovering keeps normal I/O from using stale maps.
+			 */
+			lmrc->l_fw_fault = B_FALSE;
+			if (lmrc_fw_init(lmrc) != DDI_SUCCESS ||
+			    (INITLEVEL_ACTIVE(lmrc, LMRC_INITLEVEL_RAID) &&
+			    lmrc_setup_raidmap(lmrc) != DDI_SUCCESS)) {
+				dev_err(lmrc->l_dip, CE_WARN,
+				    "failed to refresh controller maps after "
+				    "reset");
+				lmrc->l_fw_fault = B_TRUE;
+				continue;
+			}
+
+			if (INITLEVEL_ACTIVE(lmrc, LMRC_INITLEVEL_PHYS) &&
+			    lmrc->l_use_seqnum_jbod_fp &&
+			    lmrc_setup_pdmap(lmrc) != DDI_SUCCESS) {
+				dev_err(lmrc->l_dip, CE_WARN,
+				    "failed to refresh PD map after reset");
+				lmrc->l_use_seqnum_jbod_fp = B_FALSE;
+			}
+
 			if (lmrc_start_aen(lmrc) != DDI_SUCCESS) {
 				dev_err(lmrc->l_dip, CE_WARN,
 				    "failed to re-initiate AEN");
+				lmrc->l_fw_fault = B_TRUE;
 				continue;
 			}
 
 			lmrc->l_fw_fault = lmrc_check_fw_fault(lmrc);
+			lmrc->l_recovering = lmrc->l_fw_fault;
 		}
 	} while (!lmrc->l_thread_stop);
 
@@ -1442,8 +1559,8 @@ lmrc_adapter_init(lmrc_t *lmrc)
 	    (LMRC_EXT_CHAIN_SIZE_SUPPORT(reg) ? LMRC_1MB_IO : LMRC_256K_IO);
 
 	/*
-	 * Check whether the controller supports DMA to the full 64bit address
-	 * space.
+	 * Check whether firmware supports internal DMA buffers above 4GB.
+	 * Data buffers use wide IEEE SGEs independently of this capability.
 	 */
 	lmrc->l_64bit_dma_support = LMRC_64BIT_DMA_SUPPORT(reg);
 
@@ -1491,8 +1608,9 @@ lmrc_adapter_init(lmrc_t *lmrc)
 
 
 	reg = lmrc_read_reg(lmrc, MPI26_SCRATCHPAD3_OFFSET);
-	if (LMRC_NVME_PAGE_SHIFT(reg) > LMRC_DEFAULT_NVME_PAGE_SHIFT) {
-		lmrc->l_nvme_page_sz = 1 << LMRC_NVME_PAGE_SHIFT(reg);
+	if (LMRC_NVME_PAGE_SHIFT(reg) >= LMRC_DEFAULT_NVME_PAGE_SHIFT &&
+	    LMRC_NVME_PAGE_SHIFT(reg) < 32) {
+		lmrc->l_nvme_page_sz = 1U << LMRC_NVME_PAGE_SHIFT(reg);
 		dev_err(lmrc->l_dip, CE_NOTE, "!NVME page size: %ld",
 		    lmrc->l_nvme_page_sz);
 	}
@@ -1566,6 +1684,7 @@ lmrc_ioc_init(lmrc_t *lmrc)
 	hdr->mh_drv_opts.mc_support_ndrive_r1_lb = 1;
 	hdr->mh_drv_opts.mc_support_security_protocol_cmds_fw = 1;
 	hdr->mh_drv_opts.mc_support_ext_io_size = 1;
+	hdr->mh_drv_opts.mc_support_64bit_mode = lmrc->l_64bit_dma_support;
 
 	hdr->mh_data_xfer_len = lmrc_dma_get_size(&dma);
 
@@ -1576,8 +1695,10 @@ lmrc_ioc_init(lmrc_t *lmrc)
 	req_desc.rd_mfa_io.RequestFlags = LMRC_REQ_DESCRIPT_FLAGS_MFA;
 
 	lmrc_disable_intr(lmrc);
-	if (!lmrc_wait_for_reg(lmrc, MPI2_DOORBELL_OFFSET, 1, 0, 10))
-		return (DDI_FAILURE);
+	if (!lmrc_wait_for_reg(lmrc, MPI2_DOORBELL_OFFSET, 1, 0, 10)) {
+		ret = DDI_FAILURE;
+		goto out;
+	}
 
 	(void) ddi_dma_sync(dma.ld_hdl, 0, dma.ld_len, DDI_DMA_SYNC_FORDEV);
 	(void) ddi_dma_sync(mfi->mfi_frame_dma.ld_hdl, 0,
@@ -1596,6 +1717,7 @@ lmrc_ioc_init(lmrc_t *lmrc)
 			    hdr->mh_cmd_status);
 	}
 
+out:
 	lmrc_dma_free(&dma);
 	lmrc_put_mfi(mfi);
 
@@ -1623,8 +1745,11 @@ lmrc_get_ctrl_info(lmrc_t *lmrc)
 
 	ret = lmrc_issue_blocked_mfi(lmrc, mfi);
 
-	if (ret != DDI_SUCCESS)
+	if (ret != DDI_SUCCESS ||
+	    mfi->mfi_frame->mf_hdr.mh_cmd_status != MFI_STAT_OK) {
+		ret = DDI_FAILURE;
 		goto out;
+	}
 
 	(void) ddi_dma_sync(mfi->mfi_data_dma.ld_hdl, 0,
 	    mfi->mfi_data_dma.ld_len, DDI_DMA_SYNC_FORKERNEL);
@@ -1633,6 +1758,34 @@ lmrc_get_ctrl_info(lmrc_t *lmrc)
 out:
 	lmrc_put_dcmd(lmrc, mfi);
 	return (ret);
+}
+
+/*
+ * Firmware reports request and stripe limits in 512-byte sectors. Start with
+ * the conservative SGL budget used by mrsas: reserve one entry for an initial
+ * partial page. Unknown (zero) firmware limits must not hide other limits.
+ * Cap the result at a whole-sector value representable by SCSA's dma-max.
+ */
+static uint32_t
+lmrc_ctrl_max_xfer(lmrc_t *lmrc)
+{
+	mfi_ctrl_info_t *ci = lmrc->l_ctrl_info;
+	uint64_t sectors = (INT_MAX / 512);
+	uint8_t shift = ci->ci_raid_opts.raid_stripe_sz_min;
+
+	if (lmrc->l_max_num_sge <= 1)
+		return (0);
+	sectors = MIN(sectors, (lmrc->l_max_num_sge - 1) * 8ULL);
+	if (ci->ci_max_request_size != 0)
+		sectors = MIN(sectors, ci->ci_max_request_size);
+	/* Larger stripe sizes cannot reduce the already bounded limit. */
+	if (ci->ci_max_stripes_per_io != 0 && shift < 32) {
+		uint64_t stripes = (1ULL << shift) *
+		    ci->ci_max_stripes_per_io;
+
+		sectors = MIN(sectors, stripes);
+	}
+	return (sectors * 512);
 }
 
 /*
@@ -1649,6 +1802,7 @@ lmrc_fw_init(lmrc_t *lmrc)
 {
 	int drv_max_lds = MFI_MAX_LOGICAL_DRIVES;
 	mfi_ctrl_info_t *ci = lmrc->l_ctrl_info;
+	uint32_t max_xfer;
 	int ret;
 
 	ret = lmrc_get_ctrl_info(lmrc);
@@ -1656,6 +1810,13 @@ lmrc_fw_init(lmrc_t *lmrc)
 		dev_err(lmrc->l_dip, CE_WARN, "!Unable to get FW ctrl info.");
 		return (DDI_FAILURE);
 	}
+
+	/* Never enlarge the limit after DMA handles have been allocated. */
+	max_xfer = lmrc_ctrl_max_xfer(lmrc);
+	if (max_xfer == 0)
+		return (DDI_FAILURE);
+	if (lmrc->l_max_xfer == 0 || max_xfer < lmrc->l_max_xfer)
+		lmrc->l_max_xfer = max_xfer;
 
 	lmrc->l_disable_online_ctrl_reset =
 	    ci->ci_prop.cp_disable_online_ctrl_reset == 1;
@@ -1725,6 +1886,68 @@ lmrc_ctrl_shutdown(lmrc_t *lmrc)
  * is added or removed.
  */
 
+/* Mark completion under mfi_lock, including completion by controller reset. */
+static void
+lmrc_target_props_done(lmrc_t *lmrc, lmrc_mfi_cmd_t *mfi)
+{
+	ASSERT(mutex_owned(&mfi->mfi_lock));
+	mfi->mfi_callback = NULL;
+	cv_signal(&mfi->mfi_cv);
+}
+
+/*
+ * Like megaraid_sas, query only firmware advertising an NVMe page size.
+ * Older firmware does not support this DCMD. On query failure use the Linux
+ * default MDTS of 128 KiB; a successful zero response means no target limit.
+ * Cache this static property at discovery, for both LDs and system PDs.
+ */
+static uint32_t
+lmrc_target_max_xfer(lmrc_t *lmrc, uint16_t dev_id, boolean_t logical)
+{
+	lmrc_mfi_cmd_t *mfi;
+	mfi_dcmd_payload_t *dcmd;
+	mfi_target_props_t *props;
+	uint64_t max_xfer = 128 * 1024;
+
+	if (lmrc->l_nvme_page_sz == 0)
+		return (lmrc->l_max_xfer);
+
+	mfi = lmrc_get_dcmd(lmrc, MFI_FRAME_DIR_READ,
+	    MFI_DCMD_DRV_GET_TARGET_PROP, sizeof (*props), 1);
+	if (mfi == NULL)
+		return (MIN(max_xfer, lmrc->l_max_xfer));
+
+	dcmd = &mfi->mfi_frame->mf_dcmd;
+	dcmd->md_mbox_8[0] = logical;
+	dcmd->md_mbox_16[1] = dev_id;
+	mutex_enter(&mfi->mfi_lock);
+	lmrc_issue_mfi(lmrc, mfi, lmrc_target_props_done);
+	(void) lmrc_wait_mfi(lmrc, mfi, LMRC_INTERNAL_CMD_WAIT_TIME);
+	if (mfi->mfi_callback != NULL) {
+		/*
+		 * A timeout is not a completion. Retain the command and its
+		 * DMA buffer until a late reply or reset ends firmware access.
+		 * Discovery runs only while the housekeeping thread is active.
+		 */
+		lmrc->l_recovering = B_TRUE;
+		cv_signal(&lmrc->l_thread_cv);
+		while (mfi->mfi_callback != NULL)
+			cv_wait(&mfi->mfi_cv, &mfi->mfi_lock);
+	}
+	mutex_exit(&mfi->mfi_lock);
+
+	if (mfi->mfi_frame->mf_hdr.mh_cmd_status == MFI_STAT_OK) {
+		(void) ddi_dma_sync(mfi->mfi_data_dma.ld_hdl, 0,
+		    mfi->mfi_data_dma.ld_len, DDI_DMA_SYNC_FORKERNEL);
+		props = (mfi_target_props_t *)mfi->mfi_data_dma.ld_buf;
+		max_xfer = (uint64_t)props->tp_max_io_size_kb * 1024;
+		if (max_xfer == 0)
+			max_xfer = lmrc->l_max_xfer;
+	}
+	lmrc_put_dcmd(lmrc, mfi);
+	return (MIN(max_xfer, lmrc->l_max_xfer));
+}
+
 /*
  * lmrc_tgt_init
  *
@@ -1739,12 +1962,16 @@ void
 lmrc_tgt_init(lmrc_tgt_t *tgt, uint16_t dev_id, char *addr,
     mfi_pd_info_t *pd_info)
 {
+	uint32_t max_xfer = lmrc_target_max_xfer(tgt->tgt_lmrc, dev_id,
+	    pd_info == NULL);
+
 	rw_enter(&tgt->tgt_lock, RW_WRITER);
 
 	bzero(&tgt->tgt_dev_id,
 	    sizeof (lmrc_tgt_t) - offsetof(lmrc_tgt_t, tgt_dev_id));
 
 	tgt->tgt_dev_id = dev_id;
+	tgt->tgt_max_xfer = max_xfer;
 	tgt->tgt_pd_info = pd_info;
 	tgt->tgt_interconnect_type = INTERCONNECT_SAS;
 
