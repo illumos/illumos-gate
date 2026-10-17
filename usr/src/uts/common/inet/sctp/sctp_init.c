@@ -23,6 +23,10 @@
  * Copyright (c) 2004, 2010, Oracle and/or its affiliates. All rights reserved.
  */
 
+/*
+ * Copyright 2026 Oxide Computer Company
+ */
+
 #include <sys/types.h>
 #include <sys/stream.h>
 #include <sys/ddi.h>
@@ -226,14 +230,22 @@ sctp_init_mp(sctp_t *sctp, sctp_faddr_t *fp)
 }
 
 /*
- * Extracts the verification tag from an INIT chunk. If the INIT
- * chunk is truncated or malformed, returns 0.
+ * Extracts the verification tag from an INIT chunk. If the INIT chunk is
+ * truncated, return 0, even if there's enough to hold the tag. Otherwise
+ * return the tag in the chunk header.
  */
 uint32_t
 sctp_init2vtag(sctp_chunk_hdr_t *initch)
 {
 	sctp_init_chunk_t *init;
 
+	/*
+	 * Multiple paths can reach here with a too-small chunk length, check.
+	 * We want at least a full init_chunk or we return 0 to satisfy the
+	 * promise above.
+	 */
+	if (ntohs(initch->sch_len) < sizeof (*initch) + sizeof (*init))
+		return (0);
 	init = (sctp_init_chunk_t *)(initch + 1);
 	return (init->sic_inittag);
 }
