@@ -1,0 +1,6 @@
+    libdis_test:      f3 0f 01 fd        rmpquery 
+    libdis_test+0x4:  f3 0f 01 fe        rmpadjust 
+    libdis_test+0x8:  f3 0f 01 ff        psmash 
+    libdis_test+0xc:  f2 0f 01 fe        rmpupdate 
+    libdis_test+0x10: f2 0f 01 ff        pvalidate 
+    libdis_test+0x14: f2 0f 01 fd        rmpread 

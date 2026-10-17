@@ -1,0 +1,2 @@
+    libdis_test:     f3 0f 01 e8        setssbsy 
+    libdis_test+0x4: f3 0f 01 ea        saveprevssp 

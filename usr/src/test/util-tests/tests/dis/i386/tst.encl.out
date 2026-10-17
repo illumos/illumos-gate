@@ -1,0 +1,3 @@
+    libdis_test:     0f 01 cf           encls  
+    libdis_test+0x3: 0f 01 d7           enclu  
+    libdis_test+0x6: 0f 01 c0           enclv  

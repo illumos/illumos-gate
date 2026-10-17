@@ -26,4 +26,5 @@ libdis_test:
 	vmlaunch
 	vmresume
 	vmxoff
+	vmfunc
 .size libdis_test, [.-libdis_test]

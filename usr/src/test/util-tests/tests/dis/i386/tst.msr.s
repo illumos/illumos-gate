@@ -24,4 +24,5 @@
 libdis_test:
 	rdmsr
 	wrmsr
+	wrmsrns
 .size libdis_test, [.-libdis_test]

@@ -1,0 +1,16 @@
+    libdis_test:      0f 01 f0           lmsw   %eax
+    libdis_test+0x3:  0f 01 f3           lmsw   %ebx
+    libdis_test+0x6:  0f 01 f1           lmsw   %ecx
+    libdis_test+0x9:  0f 01 f1           lmsw   %ecx
+    libdis_test+0xc:  0f 01 31           lmsw   (%ecx)
+    libdis_test+0xf:  0f 01 71 42        lmsw   0x42(%ecx)
+    libdis_test+0x13: 0f 01 74 81 42     lmsw   0x42(%ecx,%eax,4)
+    libdis_test+0x18: 0f 01 e0           smsw   %eax
+    libdis_test+0x1b: 0f 01 e3           smsw   %ebx
+    libdis_test+0x1e: 0f 01 e1           smsw   %ecx
+    libdis_test+0x21: 0f 01 21           smsw   (%ecx)
+    libdis_test+0x24: 0f 01 61 42        smsw   0x42(%ecx)
+    libdis_test+0x28: 0f 01 64 81 42     smsw   0x42(%ecx,%eax,4)
+    libdis_test+0x2d: 66 0f 01 e0        smsw   %ax
+    libdis_test+0x31: f2 0f 01 e0        repnz smsw %eax
+    libdis_test+0x35: f3 0f 01 e0        repz smsw %eax

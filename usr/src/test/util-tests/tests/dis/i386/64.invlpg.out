@@ -1,0 +1,7 @@
+    libdis_test:      0f 01 38           invlpg (%rax)
+    libdis_test+0x3:  41 0f 01 3a        invlpg (%r10)
+    libdis_test+0x7:  41 0f 01 7b 42     invlpg 0x42(%r11)
+    libdis_test+0xc:  41 0f 01 bc d4 77  invlpg 0x7777(%r12,%rdx,8)
+                      77 00 00 
+    libdis_test+0x15: 0f 01 df           invlpga 
+    libdis_test+0x18: 0f 01 fe           invlpgb 

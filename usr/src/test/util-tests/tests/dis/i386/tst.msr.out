@@ -1,2 +1,3 @@
     libdis_test:     0f 32              rdmsr  
     libdis_test+0x2: 0f 30              wrmsr  
+    libdis_test+0x4: 0f 01 c6           wrmsrns 

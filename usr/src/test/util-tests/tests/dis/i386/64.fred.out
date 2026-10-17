@@ -1,0 +1,2 @@
+    libdis_test:     f2 0f 01 ca        erets  
+    libdis_test+0x4: f3 0f 01 ca        eretu  

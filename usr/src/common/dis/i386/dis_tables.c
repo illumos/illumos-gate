@@ -110,8 +110,6 @@ enum {
 	Mb,		/* register or memory, always byte sized */
 	MO,		/* memory only (no registers) */
 	PREF,
-	SWAPGS_RDTSCP,
-	MONITOR_MWAIT,
 	R,
 	RA,
 	SEG,
@@ -219,7 +217,6 @@ enum {
 	XMMFENCE,	/* SIMD lfence or mfence */
 	XMMSFNC,	/* SIMD sfence (none or mem) */
 	FSGS,		/* FSGSBASE if reg */
-	XGETBV_XSETBV,
 	VEX_NONE,	/* VEX  no operand */
 	VEX_MO,		/* VEX	mod_rm		               -> implicit reg */
 	VEX_RMrX,	/* VEX  VEX.vvvv, mod_rm               -> mod_reg */
@@ -242,9 +239,6 @@ enum {
 	VEX_RRM,	/* VEX  VEX.vvvv, mod_reg              -> mod_rm */
 	VEX_RMX,	/* VEX  VEX.vvvv, mod_rm               -> mod_reg */
 	VEX_SbVM,	/* VEX  SIB, VEX.vvvv                  -> mod_rm */
-	VMx,		/* vmcall/vmlaunch/vmresume/vmxoff */
-	VMxo,		/* VMx instruction with optional prefix */
-	SVM,		/* AMD SVM instructions */
 	BLS,		/* BLSR, BLSMSK, BLSI */
 	FMA,		/* FMA instructions, all VEX_RMrX */
 	ADX,		/* ADX instructions, support REX.w, mod_rm->mod_reg */
@@ -686,11 +680,112 @@ const instable_t dis_op0F00[8] = {
 
 /*
  *	Decode table for 0x0F01 opcodes
+ *
+ *	0F01 opcodes are distinguished based on their Mod/RM bits and the
+ *	prefix. Memory entries are always a single instruction and the only
+ *	prefix used to disambiguate is 0xF3.
+ *
+ *	For non-memory, mode 11b is used only. All of the bits in question are
+ *	used to determine what group of instructions is used. Prefixes are used
+ *	to determine which group to deal with. We have a table for memory
+ *	instructions and a separate one for prefixes. For the mode 11b cases we
+ *	use one larger sparse table for each prefix.
+ *
+ *	We use dis_op0F01 as an indirect table in the dis_op0F table and will
+ *	change it during processing after we decode the ModR/M to determine what
+ *	should actually be used.
  */
-const instable_t dis_op0F01[8] = {
+static const instable_t dis_op0F01[8] = {
+/*  [0]  */	TNSZ("sgdt",MO,6),	TNSZ("sidt",MO,6),	TNSZ("lgdt",MO,6),	TNSZ("lidt",MO,6),
+/*  [4]  */	TNSZ("smsw",M,2),	INVALID,		TNSZ("lmsw",M,2),	TNS("invlpg",MO),
+};
 
-/*  [0]  */	TNSZ("sgdt",VMx,6),	TNSZ("sidt",MONITOR_MWAIT,6),	TNSZ("lgdt",XGETBV_XSETBV,6),	TNSZ("lidt",SVM,6),
-/*  [4]  */	TNSZ("smsw",M,2),	INVALID,		TNSZ("lmsw",M,2),	TNS("invlpg",SWAPGS_RDTSCP),
+static const instable_t dis_op0F01_M3[64] = {
+/*  [00]  */	TNS("enclv",NORM),	TNS("vmcall",NORM),	TNS("vmlaunch",NORM),	TNS("vmresume",NORM),
+/*  [04]  */	TNS("vmxoff",NORM),	TNS("pconfig",NORM),	TNS("wrmsrns",NORM),	TNSu("pbndkb",NORM),
+/*  [08]  */	TNS("monitor",NORM),	TNS("mwait",NORM),	TNS("clac",NORM),	TNS("stac",NORM),
+/*  [0C]  */	INVALID,		INVALID,		INVALID,		TNS("encls",NORM),
+
+/*  [10]  */	TNS("xgetbv",NORM),	TNS("xsetbv",NORM),	INVALID,		INVALID,
+/*  [14]  */	TNS("vmfunc",NORM),	TNS("xend",NORM),	TNS("xtest",NORM),	TNS("enclu",NORM),
+/*  [18]  */	TNS("vmrun",NORM),	TNS("vmmcall",NORM),	TNS("vmload",NORM),	TNS("vmsave",NORM),
+/*  [1C]  */	TNS("stgi",NORM),	TNS("clgi",NORM),	TNS("skinit",NORM),	TNS("invlpga",NORM),
+
+/*  [20]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [24]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [28]  */	TNS("serialize",NORM),	INVALID,		INVALID,		INVALID,
+/*  [2C]  */	INVALID,		INVALID,		TNS("rdpkru",NORM),	TNS("wrpkru",NORM),
+
+/*  [30]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [34]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [38]  */	TNSu("swapgs",NORM),	TNS("rdtscp",NORM),	TNS("monitorx",NORM),	TNS("mwaitx",NORM),
+/*  [3C]  */	TNS("clzero",NORM),	TNS("rdpru",NORM),	TNS("invlpgb",NORM),	TNS("tlbsync",NORM),
+};
+
+static const instable_t dis_op660F01_M3[64] = {
+/*  [00]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [04]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [08]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [0C]  */	TNS("tdcall",NORM),	TNSu("seamret",NORM),	TNSu("seamops",NORM),	TNSu("seamcall",NORM),
+
+/*  [10]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [14]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [18]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [1C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [20]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [24]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [28]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [2C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [30]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [34]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [38]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [3C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+};
+
+static const instable_t dis_opF20F01_M3[64] = {
+/*  [00]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [04]  */	INVALID,		INVALID,		TNSu("rdmsrlist",NORM),	INVALID,
+/*  [08]  */	INVALID,		INVALID,		TNSu("erets",NORM),	INVALID,
+/*  [0C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [10]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [14]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [18]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [1C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [20]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [24]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [28]  */	TNS("xsusldtrk",NORM),	TNS("xresldtrk",NORM),	INVALID,		INVALID,
+/*  [2C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [30]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [34]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [38]  */	TNSu("swapgs",NORM),	TNS("rdtscp",NORM),	INVALID,		INVALID,
+/*  [3C]  */	INVALID,		TNS("rmpread",NORM),	TNS("rmpupdate",NORM),	TNS("pvalidate",NORM),
+};
+
+static const instable_t dis_opF30F01_M3[64] = {
+/*  [00]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [04]  */	INVALID,		INVALID,		TNSu("wrmsrlist",NORM),	INVALID,
+/*  [08]  */	INVALID,		INVALID,		TNSu("eretu",NORM),	INVALID,
+/*  [0C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [10]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [14]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [18]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [1C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [20]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [24]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [28]  */	TNS("setssbsy",NORM),	INVALID,		TNS("saveprevssp",NORM),INVALID,
+/*  [2C]  */	TNS("uiret",NORM),	TNS("testui",NORM),	TNS("clui",NORM),	TNS("stui",NORM),
+
+/*  [30]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [34]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [38]  */	TNSu("swapgs",NORM),	TNS("rdtscp",NORM),	TNS("mcommit",NORM),	INVALID,
+/*  [3C]  */	INVALID,		TNS("rmpquery",NORM),	TNS("rmpadjust",NORM),	TNS("psmash",NORM),
 };
 
 /*
@@ -6360,6 +6455,44 @@ not_avx512:
 			else
 				dp = (instable_t *)
 				    &dis_opFP1n2[opcode2 - 8][opcode3];
+		} else if (dp->it_indirect == dis_op0F01) {
+			uint8_t idx = (opcode3 << 3) | r_m;
+			uint8_t prefix = 0;
+
+			/*
+			 * Only one of 0x66, f2, or f3 is valid here. Normalize
+			 * the variables these are in to a single one and error
+			 * if both are set.
+			 */
+			if (rep_prefix != 0 && opnd_size_prefix != 0)
+				goto error;
+			else if (rep_prefix != 0)
+				prefix = rep_prefix;
+			else if (opnd_size_prefix != 0)
+				prefix = opnd_size_prefix;
+
+			/*
+			 * smsw and lmsw are nominally valid across all modes
+			 * and prefixes. If we have them, go to that group, but
+			 * do not clear their prefix.
+			 */
+			if (((prefix == 0 || prefix == 0x66) && mode != 3) ||
+			    opcode3 == 4 || opcode3 == 6) {
+				dp = &dis_op0F01[opcode3];
+			} else if (prefix == 0 && mode == 3) {
+				dp = &dis_op0F01_M3[idx];
+			} else if (prefix == 0x66 && mode == 3) {
+				dp = &dis_op660F01_M3[idx];
+				opnd_size_prefix = 0;
+			} else if (prefix == 0xf2 && mode == 3) {
+				dp = &dis_opF20F01_M3[idx];
+				rep_prefix = 0;
+			} else if (prefix == 0xf3 && mode == 3) {
+				dp = &dis_opF30F01_M3[idx];
+				rep_prefix = 0;
+			} else {
+				goto error;
+			}
 		} else {
 			dp = (instable_t *)dp->it_indirect + opcode3;
 		}
@@ -6947,41 +7080,6 @@ just_mem:
 		dtrace_get_operand(x, mode, r_m, wbit, 0);
 		break;
 
-	case SWAPGS_RDTSCP:
-		if (cpu_mode == SIZE64 && mode == 3 && r_m == 0) {
-#ifdef DIS_TEXT
-			(void) strncpy(x->d86_mnem, "swapgs", OPLEN);
-#endif
-			NOMEM;
-			break;
-		} else if (mode == 3 && r_m == 1) {
-#ifdef DIS_TEXT
-			(void) strncpy(x->d86_mnem, "rdtscp", OPLEN);
-#endif
-			NOMEM;
-			break;
-		} else if (mode == 3 && r_m == 2) {
-#ifdef DIS_TEXT
-			(void) strncpy(x->d86_mnem, "monitorx", OPLEN);
-#endif
-			NOMEM;
-			break;
-		} else if (mode == 3 && r_m == 3) {
-#ifdef DIS_TEXT
-			(void) strncpy(x->d86_mnem, "mwaitx", OPLEN);
-#endif
-			NOMEM;
-			break;
-		} else if (mode == 3 && r_m == 4) {
-#ifdef DIS_TEXT
-			(void) strncpy(x->d86_mnem, "clzero", OPLEN);
-#endif
-			NOMEM;
-			break;
-		}
-
-		/*FALLTHROUGH*/
-
 	/* prefetch instruction - memory operand, but no memory acess */
 	case PREF:
 		NOMEM;
@@ -6998,127 +7096,6 @@ just_mem:
 		wbit = BYTE_OPND;
 		goto just_mem;
 
-	case VMx:
-		if (mode == 3) {
-#ifdef DIS_TEXT
-			char *vminstr;
-
-			switch (r_m) {
-			case 1:
-				vminstr = "vmcall";
-				break;
-			case 2:
-				vminstr = "vmlaunch";
-				break;
-			case 3:
-				vminstr = "vmresume";
-				break;
-			case 4:
-				vminstr = "vmxoff";
-				break;
-			default:
-				goto error;
-			}
-
-			(void) strncpy(x->d86_mnem, vminstr, OPLEN);
-#else
-			if (r_m < 1 || r_m > 4)
-				goto error;
-#endif
-
-			NOMEM;
-			break;
-		}
-		/*FALLTHROUGH*/
-	case SVM:
-		if (mode == 3) {
-#if DIS_TEXT
-			char *vinstr;
-
-			switch (r_m) {
-			case 0:
-				vinstr = "vmrun";
-				break;
-			case 1:
-				vinstr = "vmmcall";
-				break;
-			case 2:
-				vinstr = "vmload";
-				break;
-			case 3:
-				vinstr = "vmsave";
-				break;
-			case 4:
-				vinstr = "stgi";
-				break;
-			case 5:
-				vinstr = "clgi";
-				break;
-			case 6:
-				vinstr = "skinit";
-				break;
-			case 7:
-				vinstr = "invlpga";
-				break;
-			}
-
-			(void) strncpy(x->d86_mnem, vinstr, OPLEN);
-#endif
-			NOMEM;
-			break;
-		}
-		/*FALLTHROUGH*/
-	case MONITOR_MWAIT:
-		if (mode == 3) {
-			if (r_m == 0) {
-#ifdef DIS_TEXT
-				(void) strncpy(x->d86_mnem, "monitor", OPLEN);
-#endif
-				NOMEM;
-				break;
-			} else if (r_m == 1) {
-#ifdef DIS_TEXT
-				(void) strncpy(x->d86_mnem, "mwait", OPLEN);
-#endif
-				NOMEM;
-				break;
-			} else if (r_m == 2) {
-#ifdef DIS_TEXT
-				(void) strncpy(x->d86_mnem, "clac", OPLEN);
-#endif
-				NOMEM;
-				break;
-			} else if (r_m == 3) {
-#ifdef DIS_TEXT
-				(void) strncpy(x->d86_mnem, "stac", OPLEN);
-#endif
-				NOMEM;
-				break;
-			} else {
-				goto error;
-			}
-		}
-		/*FALLTHROUGH*/
-	case XGETBV_XSETBV:
-		if (mode == 3) {
-			if (r_m == 0) {
-#ifdef DIS_TEXT
-				(void) strncpy(x->d86_mnem, "xgetbv", OPLEN);
-#endif
-				NOMEM;
-				break;
-			} else if (r_m == 1) {
-#ifdef DIS_TEXT
-				(void) strncpy(x->d86_mnem, "xsetbv", OPLEN);
-#endif
-				NOMEM;
-				break;
-			} else {
-				goto error;
-			}
-
-		}
-		/*FALLTHROUGH*/
 	case MO:
 		/* Similar to M, but only memory (no direct registers) */
 		wbit = LONG_OPND;

@@ -1,0 +1,16 @@
+    libdis_test:      0f 01 10           lgdt   (%eax)
+    libdis_test+0x3:  0f 01 53 40        lgdt   0x40(%ebx)
+    libdis_test+0x7:  0f 01 94 91 77 77  lgdt   0x7777(%ecx,%edx,4)
+                      00 00 
+    libdis_test+0xf:  0f 01 18           lidt   (%eax)
+    libdis_test+0x12: 0f 01 5b 40        lidt   0x40(%ebx)
+    libdis_test+0x16: 0f 01 9c 91 77 77  lidt   0x7777(%ecx,%edx,4)
+                      00 00 
+    libdis_test+0x1e: 0f 01 00           sgdt   (%eax)
+    libdis_test+0x21: 0f 01 43 40        sgdt   0x40(%ebx)
+    libdis_test+0x25: 0f 01 84 91 77 77  sgdt   0x7777(%ecx,%edx,4)
+                      00 00 
+    libdis_test+0x2d: 0f 01 08           sidt   (%eax)
+    libdis_test+0x30: 0f 01 4b 40        sidt   0x40(%ebx)
+    libdis_test+0x34: 0f 01 8c 91 77 77  sidt   0x7777(%ecx,%edx,4)
+                      00 00 
