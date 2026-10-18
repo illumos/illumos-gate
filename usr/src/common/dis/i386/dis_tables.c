@@ -1369,7 +1369,7 @@ const instable_t dis_opAVXF20F38[256] = {
 /*  [48]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [4C]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [50]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [50]  */	TNS("vpdpbssd",VEX_RMrX),TNS("vpdpbssds",VEX_RMrX),INVALID,		INVALID,
 /*  [54]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [58]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [5C]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -1451,7 +1451,7 @@ const instable_t dis_opAVXF30F38[256] = {
 /*  [48]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [4C]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [50]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [50]  */	TNS("vpdpbsud",VEX_RMrX),TNS("vpdpbsuds",VEX_RMrX),INVALID,		INVALID,
 /*  [54]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [58]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [5C]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -3696,11 +3696,93 @@ const instable_t dis_opAVX0F[16][16] = {
 /*  [E8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [EC]  */	INVALID,		INVALID,		INVALID,		INVALID,
 }, {
+/*  [F0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [F4]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [F8]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [FC]  */	INVALID,		INVALID,		INVALID,		INVALID,
+} };
+
+static const instable_t dis_opAVX0F38[256] = {
+/*  [00]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [04]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [08]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [0C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [10]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [14]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [18]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [1C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [20]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [24]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [28]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [2C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [30]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [34]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [38]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [3C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [40]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [44]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [48]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [4C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [50]  */	TNS("vpdpbuud",VEX_RMrX),TNS("vpdpbuuds",VEX_RMrX),INVALID,		INVALID,
+/*  [54]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [58]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [5C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [60]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [64]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [68]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [6C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [70]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [74]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [78]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [7C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [80]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [84]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [88]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [8C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [90]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [94]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [98]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [9C]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [A0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [A4]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [A8]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [AC]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [B0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [B4]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [B8]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [BC]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [C0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [C4]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [C8]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [CC]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [D0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [D4]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [D8]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [DC]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
+/*  [E0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [E4]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [E8]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [EC]  */	INVALID,		INVALID,		INVALID,		INVALID,
+
 /*  [F0]  */	INVALID,		INVALID,		TNSZvr("andn",VEX_RMrX,5),TNSZvr("bls",BLS,5),
 /*  [F4]  */	INVALID,		TNSZvr("bzhi",VEX_VRMrX,5),INVALID,		TNSZvr("bextr",VEX_VRMrX,5),
 /*  [F8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [FC]  */	INVALID,		INVALID,		INVALID,		INVALID,
-} };
+};
 
 /*
  *	Decode table for 0x80 opcodes
@@ -6130,57 +6212,55 @@ not_avx512:
 			goto error;
 
 		switch (vex_p) {
-			case VEX_p_66:
-				if (vex_m == VEX_m_0F) {
-					dp = (instable_t *)
-					    &dis_opAVX660F
-					    [(opcode1 << 4) | opcode2];
-				} else if (vex_m == VEX_m_0F38) {
-					dp = (instable_t *)
-					    &dis_opAVX660F38
-					    [(opcode1 << 4) | opcode2];
-				} else if (vex_m == VEX_m_0F3A) {
-					dp = (instable_t *)
-					    &dis_opAVX660F3A
-					    [(opcode1 << 4) | opcode2];
-				} else {
-					goto error;
-				}
-				break;
-			case VEX_p_F3:
-				if (vex_m == VEX_m_0F) {
-					dp = (instable_t *)
-					    &dis_opAVXF30F
-					    [(opcode1 << 4) | opcode2];
-				} else if (vex_m == VEX_m_0F38) {
-					dp = (instable_t *)
-					    &dis_opAVXF30F38
-					    [(opcode1 << 4) | opcode2];
-				} else {
-					goto error;
-				}
-				break;
-			case VEX_p_F2:
-				if (vex_m == VEX_m_0F) {
-					dp = (instable_t *)
-					    &dis_opAVXF20F
-					    [(opcode1 << 4) | opcode2];
-				} else if (vex_m == VEX_m_0F3A) {
-					dp = (instable_t *)
-					    &dis_opAVXF20F3A
-					    [(opcode1 << 4) | opcode2];
-				} else if (vex_m == VEX_m_0F38) {
-					dp = (instable_t *)
-					    &dis_opAVXF20F38
-					    [(opcode1 << 4) | opcode2];
-				} else {
-					goto error;
-				}
-				break;
-			default:
+		case VEX_p_66:
+			if (vex_m == VEX_m_0F) {
+				dp = (instable_t *)
+				    &dis_opAVX660F[(opcode1 << 4) | opcode2];
+			} else if (vex_m == VEX_m_0F38) {
+				dp = (instable_t *)
+				    &dis_opAVX660F38[(opcode1 << 4) | opcode2];
+			} else if (vex_m == VEX_m_0F3A) {
+				dp = (instable_t *)
+				    &dis_opAVX660F3A[(opcode1 << 4) | opcode2];
+			} else {
+				goto error;
+			}
+			break;
+		case VEX_p_F3:
+			if (vex_m == VEX_m_0F) {
+				dp = (instable_t *)
+				    &dis_opAVXF30F[(opcode1 << 4) | opcode2];
+			} else if (vex_m == VEX_m_0F38) {
+				dp = (instable_t *)
+				    &dis_opAVXF30F38[(opcode1 << 4) | opcode2];
+			} else {
+				goto error;
+			}
+			break;
+		case VEX_p_F2:
+			if (vex_m == VEX_m_0F) {
+				dp = (instable_t *)
+				    &dis_opAVXF20F[(opcode1 << 4) | opcode2];
+			} else if (vex_m == VEX_m_0F3A) {
+				dp = (instable_t *)
+				    &dis_opAVXF20F3A[(opcode1 << 4) | opcode2];
+			} else if (vex_m == VEX_m_0F38) {
+				dp = (instable_t *)
+				    &dis_opAVXF20F38[(opcode1 << 4) | opcode2];
+			} else {
+				goto error;
+			}
+			break;
+		default:
+			if (vex_m == VEX_m_0F38) {
+				dp = (instable_t *)
+				    &dis_opAVX0F38[(opcode1 << 4) | opcode2];
+			} else if (vex_m == VEX_m_0F) {
 				dp = (instable_t *)
 				    &dis_opAVX0F[opcode1][opcode2];
-
+			} else {
+				goto error;
+			}
 		}
 	}
 	if (vex_prefix) {

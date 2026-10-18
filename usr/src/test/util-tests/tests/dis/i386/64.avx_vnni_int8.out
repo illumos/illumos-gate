@@ -1,0 +1,84 @@
+    libdis_test:       c4 e2 77 50 d0     vpdpbssd %ymm0,%ymm1,%ymm2
+    libdis_test+0x5:   c4 e2 67 50 20     vpdpbssd (%rax),%ymm3,%ymm4
+    libdis_test+0xa:   c4 e2 57 50 70 23  vpdpbssd 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x10:  c4 62 47 50 82 80  vpdpbssd 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0x19:  c4 02 37 50 94 c8  vpdpbssd 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0x23:  c4 e2 73 50 d0     vpdpbssd %xmm0,%xmm1,%xmm2
+    libdis_test+0x28:  c4 e2 63 50 20     vpdpbssd (%rax),%xmm3,%xmm4
+    libdis_test+0x2d:  c4 e2 53 50 70 23  vpdpbssd 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x33:  c4 62 43 50 82 80  vpdpbssd 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x3c:  c4 02 33 50 94 c8  vpdpbssd 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
+    libdis_test+0x46:  c4 e2 77 51 d0     vpdpbssds %ymm0,%ymm1,%ymm2
+    libdis_test+0x4b:  c4 e2 67 51 20     vpdpbssds (%rax),%ymm3,%ymm4
+    libdis_test+0x50:  c4 e2 57 51 70 23  vpdpbssds 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x56:  c4 62 47 51 82 80  vpdpbssds 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0x5f:  c4 02 37 51 94 c8  vpdpbssds 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0x69:  c4 e2 73 51 d0     vpdpbssds %xmm0,%xmm1,%xmm2
+    libdis_test+0x6e:  c4 e2 63 51 20     vpdpbssds (%rax),%xmm3,%xmm4
+    libdis_test+0x73:  c4 e2 53 51 70 23  vpdpbssds 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x79:  c4 62 43 51 82 80  vpdpbssds 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x82:  c4 02 33 51 94 c8  vpdpbssds 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
+    libdis_test+0x8c:  c4 e2 76 50 d0     vpdpbsud %ymm0,%ymm1,%ymm2
+    libdis_test+0x91:  c4 e2 66 50 20     vpdpbsud (%rax),%ymm3,%ymm4
+    libdis_test+0x96:  c4 e2 56 50 70 23  vpdpbsud 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x9c:  c4 62 46 50 82 80  vpdpbsud 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0xa5:  c4 02 36 50 94 c8  vpdpbsud 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0xaf:  c4 e2 72 50 d0     vpdpbsud %xmm0,%xmm1,%xmm2
+    libdis_test+0xb4:  c4 e2 62 50 20     vpdpbsud (%rax),%xmm3,%xmm4
+    libdis_test+0xb9:  c4 e2 52 50 70 23  vpdpbsud 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0xbf:  c4 62 42 50 82 80  vpdpbsud 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0xc8:  c4 02 32 50 94 c8  vpdpbsud 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
+    libdis_test+0xd2:  c4 e2 76 51 d0     vpdpbsuds %ymm0,%ymm1,%ymm2
+    libdis_test+0xd7:  c4 e2 66 51 20     vpdpbsuds (%rax),%ymm3,%ymm4
+    libdis_test+0xdc:  c4 e2 56 51 70 23  vpdpbsuds 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0xe2:  c4 62 46 51 82 80  vpdpbsuds 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0xeb:  c4 02 36 51 94 c8  vpdpbsuds 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0xf5:  c4 e2 72 51 d0     vpdpbsuds %xmm0,%xmm1,%xmm2
+    libdis_test+0xfa:  c4 e2 62 51 20     vpdpbsuds (%rax),%xmm3,%xmm4
+    libdis_test+0xff:  c4 e2 52 51 70 23  vpdpbsuds 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x105: c4 62 42 51 82 80  vpdpbsuds 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x10e: c4 02 32 51 94 c8  vpdpbsuds 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
+    libdis_test+0x118: c4 e2 74 50 d0     vpdpbuud %ymm0,%ymm1,%ymm2
+    libdis_test+0x11d: c4 e2 64 50 20     vpdpbuud (%rax),%ymm3,%ymm4
+    libdis_test+0x122: c4 e2 54 50 70 23  vpdpbuud 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x128: c4 62 44 50 82 80  vpdpbuud 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0x131: c4 02 34 50 94 c8  vpdpbuud 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0x13b: c4 e2 70 50 d0     vpdpbuud %xmm0,%xmm1,%xmm2
+    libdis_test+0x140: c4 e2 60 50 20     vpdpbuud (%rax),%xmm3,%xmm4
+    libdis_test+0x145: c4 e2 50 50 70 23  vpdpbuud 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x14b: c4 62 40 50 82 80  vpdpbuud 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x154: c4 02 30 50 94 c8  vpdpbuud 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
+    libdis_test+0x15e: c4 e2 74 51 d0     vpdpbuuds %ymm0,%ymm1,%ymm2
+    libdis_test+0x163: c4 e2 64 51 20     vpdpbuuds (%rax),%ymm3,%ymm4
+    libdis_test+0x168: c4 e2 54 51 70 23  vpdpbuuds 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x16e: c4 62 44 51 82 80  vpdpbuuds 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0x177: c4 02 34 51 94 c8  vpdpbuuds 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0x181: c4 e2 70 51 d0     vpdpbuuds %xmm0,%xmm1,%xmm2
+    libdis_test+0x186: c4 e2 60 51 20     vpdpbuuds (%rax),%xmm3,%xmm4
+    libdis_test+0x18b: c4 e2 50 51 70 23  vpdpbuuds 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x191: c4 62 40 51 82 80  vpdpbuuds 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x19a: c4 02 30 51 94 c8  vpdpbuuds 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
