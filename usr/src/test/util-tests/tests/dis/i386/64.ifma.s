@@ -75,4 +75,29 @@ libdis_test:
 	vpmadd52luq	0x123(%rax,%rbx,4), %zmm3, %zmm30
 	vpmadd52luq	(%rax){1to8}, %zmm6, %zmm7
 	vpmadd52luq	0x54(%rax){1to8}, %zmm6, %zmm7{%k4}
+
+	{vex} vpmadd52huq %ymm0, %ymm1, %ymm2
+	{vex} vpmadd52huq (%rax), %ymm3, %ymm4
+	{vex} vpmadd52huq 0x23(%rax), %ymm5, %ymm6
+	{vex} vpmadd52huq 0x80(%rdx), %ymm7, %ymm8
+	{vex} vpmadd52huq 0x7777(%r8, %r9, 8), %ymm9, %ymm10
+
+	{vex} vpmadd52huq %xmm0, %xmm1, %xmm2
+	{vex} vpmadd52huq (%rax), %xmm3, %xmm4
+	{vex} vpmadd52huq 0x23(%rax), %xmm5, %xmm6
+	{vex} vpmadd52huq 0x80(%rdx), %xmm7, %xmm8
+	{vex} vpmadd52huq 0x7777(%r8, %r9, 8), %xmm9, %xmm10
+
+	{vex} vpmadd52luq %ymm0, %ymm1, %ymm2
+	{vex} vpmadd52luq (%rax), %ymm3, %ymm4
+	{vex} vpmadd52luq 0x23(%rax), %ymm5, %ymm6
+	{vex} vpmadd52luq 0x80(%rdx), %ymm7, %ymm8
+	{vex} vpmadd52luq 0x7777(%r8, %r9, 8), %ymm9, %ymm10
+
+	{vex} vpmadd52luq %xmm0, %xmm1, %xmm2
+	{vex} vpmadd52luq (%rax), %xmm3, %xmm4
+	{vex} vpmadd52luq 0x23(%rax), %xmm5, %xmm6
+	{vex} vpmadd52luq 0x80(%rdx), %xmm7, %xmm8
+	{vex} vpmadd52luq 0x7777(%r8, %r9, 8), %xmm9, %xmm10
+
 .size libdis_test, [.-libdis_test]

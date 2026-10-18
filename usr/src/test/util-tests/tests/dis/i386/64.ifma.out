@@ -64,3 +64,31 @@
     libdis_test+0x15e: 62 f2 cd 58 b4 38  vpmadd52luq (%rax){1to8},%zmm6,%zmm7
     libdis_test+0x164: 62 f2 cd 5c b4 b8  vpmadd52luq 0x54(%rax){1to8},%zmm6,%zmm7{%k4}
                        54 00 00 00 
+    libdis_test+0x16e: c4 e2 f5 b5 d0     vpmadd52huq %ymm0,%ymm1,%ymm2
+    libdis_test+0x173: c4 e2 e5 b5 20     vpmadd52huq (%rax),%ymm3,%ymm4
+    libdis_test+0x178: c4 e2 d5 b5 70 23  vpmadd52huq 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x17e: c4 62 c5 b5 82 80  vpmadd52huq 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0x187: c4 02 b5 b5 94 c8  vpmadd52huq 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0x191: c4 e2 f1 b5 d0     vpmadd52huq %xmm0,%xmm1,%xmm2
+    libdis_test+0x196: c4 e2 e1 b5 20     vpmadd52huq (%rax),%xmm3,%xmm4
+    libdis_test+0x19b: c4 e2 d1 b5 70 23  vpmadd52huq 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x1a1: c4 62 c1 b5 82 80  vpmadd52huq 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x1aa: c4 02 b1 b5 94 c8  vpmadd52huq 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 
+    libdis_test+0x1b4: c4 e2 f5 b4 d0     vpmadd52luq %ymm0,%ymm1,%ymm2
+    libdis_test+0x1b9: c4 e2 e5 b4 20     vpmadd52luq (%rax),%ymm3,%ymm4
+    libdis_test+0x1be: c4 e2 d5 b4 70 23  vpmadd52luq 0x23(%rax),%ymm5,%ymm6
+    libdis_test+0x1c4: c4 62 c5 b4 82 80  vpmadd52luq 0x80(%rdx),%ymm7,%ymm8
+                       00 00 00 
+    libdis_test+0x1cd: c4 02 b5 b4 94 c8  vpmadd52luq 0x7777(%r8,%r9,8),%ymm9,%ymm10
+                       77 77 00 00 
+    libdis_test+0x1d7: c4 e2 f1 b4 d0     vpmadd52luq %xmm0,%xmm1,%xmm2
+    libdis_test+0x1dc: c4 e2 e1 b4 20     vpmadd52luq (%rax),%xmm3,%xmm4
+    libdis_test+0x1e1: c4 e2 d1 b4 70 23  vpmadd52luq 0x23(%rax),%xmm5,%xmm6
+    libdis_test+0x1e7: c4 62 c1 b4 82 80  vpmadd52luq 0x80(%rdx),%xmm7,%xmm8
+                       00 00 00 
+    libdis_test+0x1f0: c4 02 b1 b4 94 c8  vpmadd52luq 0x7777(%r8,%r9,8),%xmm9,%xmm10
+                       77 77 00 00 

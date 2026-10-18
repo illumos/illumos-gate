@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2024 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 /*
@@ -75,4 +75,32 @@ libdis_test:
 	vpmadd52luq	0x123(%eax,%ebx,4), %zmm3, %zmm6
 	vpmadd52luq	(%eax){1to8}, %zmm6, %zmm7
 	vpmadd52luq	0x54(%eax){1to8}, %zmm6, %zmm7{%k4}
+
+	/*
+	 * Most of the above end up as EVEX encoded so ensure we force the VEX
+	 * variants here.
+	 */
+	{vex} vpmadd52huq %ymm0, %ymm1, %ymm2
+	{vex} vpmadd52huq (%eax), %ymm3, %ymm4
+	{vex} vpmadd52huq 0x23(%eax), %ymm5, %ymm6
+	{vex} vpmadd52huq 0x80(%edx), %ymm7, %ymm6
+	{vex} vpmadd52huq 0x7777(%esi, %ebx, 8), %ymm5, %ymm4
+
+	{vex} vpmadd52huq %xmm0, %xmm1, %xmm2
+	{vex} vpmadd52huq (%eax), %xmm3, %xmm4
+	{vex} vpmadd52huq 0x23(%eax), %xmm5, %xmm6
+	{vex} vpmadd52huq 0x80(%edx), %xmm7, %xmm6
+	{vex} vpmadd52huq 0x7777(%ecx, %edi, 8), %xmm5, %xmm4
+
+	{vex} vpmadd52luq %ymm0, %ymm1, %ymm2
+	{vex} vpmadd52luq (%eax), %ymm3, %ymm4
+	{vex} vpmadd52luq 0x23(%eax), %ymm5, %ymm6
+	{vex} vpmadd52luq 0x80(%edx), %ymm7, %ymm6
+	{vex} vpmadd52luq 0x7777(%esi, %ebx, 8), %ymm5, %ymm4
+
+	{vex} vpmadd52luq %xmm0, %xmm1, %xmm2
+	{vex} vpmadd52luq (%eax), %xmm3, %xmm4
+	{vex} vpmadd52luq 0x23(%eax), %xmm5, %xmm6
+	{vex} vpmadd52luq 0x80(%edx), %xmm7, %xmm6
+	{vex} vpmadd52luq 0x7777(%ecx, %edi, 8), %xmm5, %xmm4
 .size libdis_test, [.-libdis_test]
