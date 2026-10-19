@@ -1399,7 +1399,7 @@ const instable_t dis_opAVXF20F38[256] = {
 /*  [A8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [AC]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [B0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [B0]  */	TNS("vcvtneobf162ps",VEX_MX),INVALID,		INVALID,		INVALID,
 /*  [B4]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [B8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [BC]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -1461,7 +1461,7 @@ const instable_t dis_opAVXF30F38[256] = {
 /*  [68]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [6C]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [70]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [70]  */	INVALID,		INVALID,		TNS("vcvtneps2bf16",VEX_MX),INVALID,
 /*  [74]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [78]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [7C]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -1481,7 +1481,7 @@ const instable_t dis_opAVXF30F38[256] = {
 /*  [A8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [AC]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [B0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [B0]  */	TNS("vcvtneebf162ps",VEX_MX),TNS("vbcstnebf162ps",VEX_MX),INVALID,	INVALID,
 /*  [B4]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [B8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [BC]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -2212,7 +2212,7 @@ const instable_t dis_opEVEXF20F38[256] = {
 /*  [68]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [6C]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [70]  */	INVALID,		INVALID,		TNS("vcvtneps2bf16",EVEX_RMrX),INVALID,
+/*  [70]  */	INVALID,		INVALID,		TNS("vcvtne2ps2bf16",EVEX_RMrX),INVALID,
 /*  [74]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [78]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [7C]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -3334,7 +3334,7 @@ const instable_t dis_opAVX660F38[256] = {
 /*  [A8]  */	TNSZ("vfmadd213p",FMA,16),TNSZ("vfmadd213s",FMA,16),TNSZ("vfmsub213p",FMA,16),TNSZ("vfmsub213s",FMA,16),
 /*  [AC]  */	TNSZ("vfnmadd213p",FMA,16),TNSZ("vfnmadd213s",FMA,16),TNSZ("vfnmsub213p",FMA,16),TNSZ("vfnmsub213s",FMA,16),
 
-/*  [B0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [B0]  */	TNS("vcvtneeph2ps",VEX_MX),TNS("vbcstnesh2ps",VEX_MX),INVALID,		INVALID,
 /*  [B4]  */	TNS("vpmadd52luq",VEX_RMrX),TNS("vpmadd52huq",VEX_RMrX),TNSZ("vfmaddsub231p",FMA,16),TNSZ("vfmsubadd231p",FMA,16),
 /*  [B8]  */	TNSZ("vfmadd231p",FMA,16),TNSZ("vfmadd231s",FMA,16),TNSZ("vfmsub231p",FMA,16),TNSZ("vfmsub231s",FMA,16),
 /*  [BC]  */	TNSZ("vfnmadd231p",FMA,16),TNSZ("vfnmadd231s",FMA,16),TNSZ("vfnmsub231p",FMA,16),TNSZ("vfnmsub231s",FMA,16),
@@ -3758,7 +3758,7 @@ static const instable_t dis_opAVX0F38[256] = {
 /*  [A8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [AC]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [B0]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [B0]  */	TNS("vcvtneoph2ps",VEX_MX),INVALID,		INVALID,		INVALID,
 /*  [B4]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [B8]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [BC]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -4409,6 +4409,7 @@ typedef struct {
 
 #ifdef	DIS_TEXT
 static const suffix_adj_t evex_suffix_adj[] = {
+	{ &dis_opEVEXF30F38[0x72], { "x", "y" } },	/* vcvtneps2bf16 */
 	{ &dis_opEVEX66_MAP5[0x5a], { "x", "y", "z" } },	/* vcvtpd2ph */
 	{ &dis_opEVEX_MAP5_5B[0], { "x", "y" } },		/* vcvtdq2ph */
 	{ &dis_opEVEX_MAP5_5B[1], { "x", "y", "z" } },		/* vcvtqq2ph */
@@ -4483,6 +4484,37 @@ dtrace_evex_mnem_adjust(dis86_t *x, const instable_t *dp, const evex_state_t *e)
 				    OPLEN);
 				break;
 			}
+		}
+	}
+#endif	/* DIS_TEXT */
+}
+
+/*
+ * VEX Version of the above.
+ */
+#ifdef	DIS_TEXT
+static const suffix_adj_t vex_suffix_adj[] = {
+	{ &dis_opAVXF30F38[0x72], { "x", "y" } },	/* vcvtneps2bf16 */
+};
+#endif	/* DIS_TEXT */
+
+static void
+dtrace_vex_mnem_adjust(dis86_t *x, const instable_t *dp, uint_t vex_L,
+    uint_t mode)
+{
+#ifdef DIS_TEXT
+	if (mode == REG_ONLY)
+		return;
+
+	for (size_t i = 0; i < ARRAY_SIZE(vex_suffix_adj); i++) {
+		if (vex_suffix_adj[i].sa_dp == dp) {
+			if (vex_suffix_adj[i].sa_suffix[vex_L] == NULL) {
+				break;
+			}
+
+			(void) strlcat(x->d86_mnem,
+			    vex_suffix_adj[i].sa_suffix[vex_L], OPLEN);
+			break;
 		}
 	}
 #endif	/* DIS_TEXT */
@@ -5376,7 +5408,8 @@ dtrace_evex_adj_reg(dis86_t *x, const instable_t *dp, evex_state_t *e)
 {
 	if (dp == &dis_opEVEX_MAP5_5B[0] ||	/* vcvtdq2ph */
 	    dp == &dis_opEVEX66_MAP5[0x1d] ||	/* vcvtps2phx */
-	    dp == &dis_opEVEXF2_MAP5_7A[0]) {	/* vcvtudq2ph */
+	    dp == &dis_opEVEXF2_MAP5_7A[0] ||	/* vcvtudq2ph */
+	    dp == &dis_opEVEXF30F38[0x72]) {	/* vcvtneps2bf16 */
 		switch (*e->evex_wbit) {
 		case ZMM_OPND:
 			return (YMM_OPND);
@@ -5404,6 +5437,19 @@ dtrace_evex_adj_reg(dis86_t *x, const instable_t *dp, evex_state_t *e)
 	}
 
 	return (*e->evex_wbit);
+}
+
+static uint_t
+dtrace_vex_adj_reg(const instable_t *dp, uint_t wbit)
+{
+	if (dp == &dis_opAVXF30F38[0x72] ||	/* vcvtneps2bf16 */
+	    dp == &dis_opAVXF20F[0xE6] ||	/* vcvtpd2dq */
+	    dp == &dis_opAVX660F[0x5A] ||	/* vcvtpd2ps */
+	    dp == &dis_opAVX660F[0xE6]) {	/* vcvttpd2dq */
+		return (XMM_OPND);
+	}
+
+	return (wbit);
 }
 
 static uint_t
@@ -5444,6 +5490,25 @@ dtrace_evex_adj_rm(dis86_t *x, const instable_t *dp, evex_state_t *e)
 	}
 
 	return (*e->evex_wbit);
+}
+
+static uint_t
+dtrace_vex_adj_rm(const instable_t *dp, uint_t wbit)
+{
+	if (dp == &dis_opAVXF30F[0xE6] ||	/* vcvtdq2pd */
+	    dp == &dis_opAVX0F[0x5][0xA] ||	/* vcvtps2pd */
+	    dp == &dis_opAVX660F38[0x13] ||	/* vcvtph2ps */
+	    dp == &dis_opAVX660F38[0x18] ||	/* vbroadcastss */
+	    dp == &dis_opAVX660F38[0x19] ||	/* vbroadcastsd */
+	    dp == &dis_opAVX660F38[0x58] ||	/* vpbroadcastd */
+	    dp == &dis_opAVX660F38[0x78] ||	/* vpbroadcastb */
+	    dp == &dis_opAVX660F38[0x79] ||	/* vpbroadcastw */
+	    dp == &dis_opAVX660F38[0x59]) {	/* vbroadcasti32x2 */
+		return (XMM_OPND);
+	}
+		/* or vbroadcasts* <xmm>, <ymm> */
+
+	return (wbit);
 }
 
 /*
@@ -8123,32 +8188,9 @@ xmmprm:
 
 		dtrace_get_modrm(x, &mode, &reg, &r_m);
 		dtrace_vex_adjust(vex_byte1, mode, &reg, &r_m);
+		dtrace_vex_mnem_adjust(x, dp, vex_L, mode);
 L_VEX_MX:
-
-		if ((dp == &dis_opAVXF20F[0xE6]) ||
-		    (dp == &dis_opAVX660F[0x5A]) ||
-		    (dp == &dis_opAVX660F[0xE6])) {
-			/* vcvtpd2dq <ymm>, <xmm> */
-			/* or vcvtpd2ps <ymm>, <xmm> */
-			/* or vcvttpd2dq <ymm>, <xmm> */
-			dtrace_get_operand(x, REG_ONLY, reg, XMM_OPND, 1);
-			dtrace_get_operand(x, mode, r_m, wbit, 0);
-		} else if ((dp == &dis_opAVXF30F[0xE6]) ||
-		    (dp == &dis_opAVX0F[0x5][0xA]) ||
-		    (dp == &dis_opAVX660F38[0x13]) ||
-		    (dp == &dis_opAVX660F38[0x18]) ||
-		    (dp == &dis_opAVX660F38[0x19]) ||
-		    (dp == &dis_opAVX660F38[0x58]) ||
-		    (dp == &dis_opAVX660F38[0x78]) ||
-		    (dp == &dis_opAVX660F38[0x79]) ||
-		    (dp == &dis_opAVX660F38[0x59])) {
-			/* vcvtdq2pd <xmm>, <ymm> */
-			/* or vcvtps2pd <xmm>, <ymm> */
-			/* or vcvtph2ps <xmm>, <ymm> */
-			/* or vbroadcasts* <xmm>, <ymm> */
-			dtrace_get_operand(x, REG_ONLY, reg, wbit, 1);
-			dtrace_get_operand(x, mode, r_m, XMM_OPND, 0);
-		} else if (dp == &dis_opAVX660F[0x6E]) {
+		if (dp == &dis_opAVX660F[0x6E]) {
 			/* vmovd/q <reg/mem 32/64>, <xmm> */
 #ifdef DIS_TEXT
 			if (vex_W)
@@ -8157,8 +8199,10 @@ L_VEX_MX:
 			dtrace_get_operand(x, REG_ONLY, reg, wbit, 1);
 			dtrace_get_operand(x, mode, r_m, LONG_OPND, 0);
 		} else {
-			dtrace_get_operand(x, REG_ONLY, reg, wbit, 1);
-			dtrace_get_operand(x, mode, r_m, wbit, 0);
+			dtrace_get_operand(x, REG_ONLY, reg,
+			    dtrace_vex_adj_reg(dp, wbit), 1);
+			dtrace_get_operand(x, mode, r_m,
+			    dtrace_vex_adj_rm(dp, wbit), 0);
 		}
 
 		break;
@@ -8352,12 +8396,14 @@ L_VEX_MX:
 		}
 		x->d86_numopnds = 2;
 
+		dtrace_vex_mnem_adjust(x, dp, vex_L, mode);
 		dtrace_get_modrm(x, &mode, &reg, &r_m);
 		dtrace_vex_adjust(vex_byte1, mode, &reg, &r_m);
 L_VEX_RM:
 		vbit = 1;
 		dtrace_get_operand(x, mode, r_m, wbit, vbit);
-		dtrace_get_operand(x, REG_ONLY, reg, wbit, vbit - 1);
+		dtrace_get_operand(x, REG_ONLY, reg,
+		    dtrace_vex_adj_reg(dp, wbit), vbit - 1);
 
 		break;
 

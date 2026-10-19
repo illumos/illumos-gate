@@ -15,11 +15,6 @@
 
 /*
  * Binary floating point 16 instructions, currently just AVX related (i.e. no AMX).
- *
- * For the vcvtneps2bf16 instruction, gas sometimes has a variant with 'x' or
- * 'y' appended which appear to be an indication for the target memory size,
- * particularly for broadcasts and related. While we use those (as there's no
- * other way to get that), dis currently does not break these apart.
  */
 
 .text

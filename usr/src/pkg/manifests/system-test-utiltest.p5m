@@ -1261,6 +1261,8 @@ file path=opt/util-tests/tests/dis/i386/64.avx512_vpclmulqdq.out mode=0444
 file path=opt/util-tests/tests/dis/i386/64.avx512_vpclmulqdq.s mode=0444
 file path=opt/util-tests/tests/dis/i386/64.avx512cd.out mode=0444
 file path=opt/util-tests/tests/dis/i386/64.avx512cd.s mode=0444
+file path=opt/util-tests/tests/dis/i386/64.avx_ne_convert.out mode=0444
+file path=opt/util-tests/tests/dis/i386/64.avx_ne_convert.s mode=0444
 file path=opt/util-tests/tests/dis/i386/64.avx_vnni_int8.out mode=0444
 file path=opt/util-tests/tests/dis/i386/64.avx_vnni_int8.s mode=0444
 file path=opt/util-tests/tests/dis/i386/64.bf16.out mode=0444

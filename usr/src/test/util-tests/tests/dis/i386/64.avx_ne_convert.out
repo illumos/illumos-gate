@@ -1,0 +1,86 @@
+    libdis_test:       c4 e2 7e b0 18     vcvtneebf162ps (%rax),%ymm3
+    libdis_test+0x5:   c4 e2 7e b0 68 23  vcvtneebf162ps 0x23(%rax),%ymm5
+    libdis_test+0xb:   c4 e2 7e b0 ba 80  vcvtneebf162ps 0x80(%rdx),%ymm7
+                       00 00 00 
+    libdis_test+0x14:  c4 02 7e b0 8c c8  vcvtneebf162ps 0x7777(%r8,%r9,8),%ymm9
+                       77 77 00 00 
+    libdis_test+0x1e:  c4 e2 7a b0 18     vcvtneebf162ps (%rax),%xmm3
+    libdis_test+0x23:  c4 e2 7a b0 68 23  vcvtneebf162ps 0x23(%rax),%xmm5
+    libdis_test+0x29:  c4 e2 7a b0 ba 80  vcvtneebf162ps 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0x32:  c4 02 7a b0 8c c8  vcvtneebf162ps 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0x3c:  c4 e2 7e b1 18     vbcstnebf162ps (%rax),%ymm3
+    libdis_test+0x41:  c4 e2 7e b1 68 23  vbcstnebf162ps 0x23(%rax),%ymm5
+    libdis_test+0x47:  c4 e2 7e b1 ba 80  vbcstnebf162ps 0x80(%rdx),%ymm7
+                       00 00 00 
+    libdis_test+0x50:  c4 02 7e b1 8c c8  vbcstnebf162ps 0x7777(%r8,%r9,8),%ymm9
+                       77 77 00 00 
+    libdis_test+0x5a:  c4 e2 7a b1 18     vbcstnebf162ps (%rax),%xmm3
+    libdis_test+0x5f:  c4 e2 7a b1 68 23  vbcstnebf162ps 0x23(%rax),%xmm5
+    libdis_test+0x65:  c4 e2 7a b1 ba 80  vbcstnebf162ps 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0x6e:  c4 02 7a b1 8c c8  vbcstnebf162ps 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0x78:  c4 e2 7d b0 18     vcvtneeph2ps (%rax),%ymm3
+    libdis_test+0x7d:  c4 e2 7d b0 68 23  vcvtneeph2ps 0x23(%rax),%ymm5
+    libdis_test+0x83:  c4 e2 7d b0 ba 80  vcvtneeph2ps 0x80(%rdx),%ymm7
+                       00 00 00 
+    libdis_test+0x8c:  c4 02 7d b0 8c c8  vcvtneeph2ps 0x7777(%r8,%r9,8),%ymm9
+                       77 77 00 00 
+    libdis_test+0x96:  c4 e2 79 b0 18     vcvtneeph2ps (%rax),%xmm3
+    libdis_test+0x9b:  c4 e2 79 b0 68 23  vcvtneeph2ps 0x23(%rax),%xmm5
+    libdis_test+0xa1:  c4 e2 79 b0 ba 80  vcvtneeph2ps 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0xaa:  c4 02 79 b0 8c c8  vcvtneeph2ps 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0xb4:  c4 e2 7d b1 18     vbcstnesh2ps (%rax),%ymm3
+    libdis_test+0xb9:  c4 e2 7d b1 68 23  vbcstnesh2ps 0x23(%rax),%ymm5
+    libdis_test+0xbf:  c4 e2 7d b1 ba 80  vbcstnesh2ps 0x80(%rdx),%ymm7
+                       00 00 00 
+    libdis_test+0xc8:  c4 02 7d b1 8c c8  vbcstnesh2ps 0x7777(%r8,%r9,8),%ymm9
+                       77 77 00 00 
+    libdis_test+0xd2:  c4 e2 79 b1 18     vbcstnesh2ps (%rax),%xmm3
+    libdis_test+0xd7:  c4 e2 79 b1 68 23  vbcstnesh2ps 0x23(%rax),%xmm5
+    libdis_test+0xdd:  c4 e2 79 b1 ba 80  vbcstnesh2ps 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0xe6:  c4 02 79 b1 8c c8  vbcstnesh2ps 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0xf0:  c4 e2 7f b0 18     vcvtneobf162ps (%rax),%ymm3
+    libdis_test+0xf5:  c4 e2 7f b0 68 23  vcvtneobf162ps 0x23(%rax),%ymm5
+    libdis_test+0xfb:  c4 e2 7f b0 ba 80  vcvtneobf162ps 0x80(%rdx),%ymm7
+                       00 00 00 
+    libdis_test+0x104: c4 02 7f b0 8c c8  vcvtneobf162ps 0x7777(%r8,%r9,8),%ymm9
+                       77 77 00 00 
+    libdis_test+0x10e: c4 e2 7b b0 18     vcvtneobf162ps (%rax),%xmm3
+    libdis_test+0x113: c4 e2 7b b0 68 23  vcvtneobf162ps 0x23(%rax),%xmm5
+    libdis_test+0x119: c4 e2 7b b0 ba 80  vcvtneobf162ps 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0x122: c4 02 7b b0 8c c8  vcvtneobf162ps 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0x12c: c4 e2 7c b0 18     vcvtneoph2ps (%rax),%ymm3
+    libdis_test+0x131: c4 e2 7c b0 68 23  vcvtneoph2ps 0x23(%rax),%ymm5
+    libdis_test+0x137: c4 e2 7c b0 ba 80  vcvtneoph2ps 0x80(%rdx),%ymm7
+                       00 00 00 
+    libdis_test+0x140: c4 02 7c b0 8c c8  vcvtneoph2ps 0x7777(%r8,%r9,8),%ymm9
+                       77 77 00 00 
+    libdis_test+0x14a: c4 e2 78 b0 18     vcvtneoph2ps (%rax),%xmm3
+    libdis_test+0x14f: c4 e2 78 b0 68 23  vcvtneoph2ps 0x23(%rax),%xmm5
+    libdis_test+0x155: c4 e2 78 b0 ba 80  vcvtneoph2ps 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0x15e: c4 02 78 b0 8c c8  vcvtneoph2ps 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0x168: c4 e2 7e 72 d1     vcvtneps2bf16 %ymm1,%xmm2
+    libdis_test+0x16d: c4 e2 7e 72 18     vcvtneps2bf16y (%rax),%xmm3
+    libdis_test+0x172: c4 e2 7e 72 68 23  vcvtneps2bf16y 0x23(%rax),%xmm5
+    libdis_test+0x178: c4 e2 7e 72 ba 80  vcvtneps2bf16y 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0x181: c4 02 7e 72 8c c8  vcvtneps2bf16y 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
+    libdis_test+0x18b: c4 42 7a 72 fa     vcvtneps2bf16 %xmm10,%xmm15
+    libdis_test+0x190: c4 e2 7a 72 18     vcvtneps2bf16x (%rax),%xmm3
+    libdis_test+0x195: c4 e2 7a 72 68 23  vcvtneps2bf16x 0x23(%rax),%xmm5
+    libdis_test+0x19b: c4 e2 7a 72 ba 80  vcvtneps2bf16x 0x80(%rdx),%xmm7
+                       00 00 00 
+    libdis_test+0x1a4: c4 02 7a 72 8c c8  vcvtneps2bf16x 0x7777(%r8,%r9,8),%xmm9
+                       77 77 00 00 
