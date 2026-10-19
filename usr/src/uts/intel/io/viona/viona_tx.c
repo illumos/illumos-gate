@@ -467,7 +467,8 @@ viona_tx_offloads(viona_vring_t *ring, const struct virtio_net_mrgrxhdr *hdr,
 		const mac_ether_offload_flags_t all_valid = MEOI_L2INFO_SET |
 		    MEOI_L3INFO_SET | MEOI_L4INFO_SET;
 
-		if ((link->l_features & dev_feature) == 0 ||
+		if (ipproto != IPPROTO_TCP ||
+		    (link->l_features & dev_feature) == 0 ||
 		    (meoi->meoi_flags & all_valid) != all_valid) {
 			VIONA_PROBE3(tx_gso_fail, viona_link_t *, link,
 			    mblk_t *, mp, uint8_t, gso_type);
@@ -653,32 +654,51 @@ viona_tx_alloc_headers(viona_vring_t *ring, uint16_t cookie, viona_desb_t **dpp,
 	}
 
 	/* Push pointers forward to account for requested header padding */
-	if (mp != NULL && header_pad != 0) {
+	if (mp != NULL)
 		mp->b_rptr = mp->b_wptr = (DB_BASE(mp) + header_pad);
-	}
 
 	return (mp);
 }
 
-static boolean_t
+/*
+ * This used to be a boolean (TRUE == success).
+ *
+ * But there is a corner-case where we might generate a new mp which will
+ * include a fully-pulled-up-packet in the way-too-big headers case.  That
+ * will be a success too, even though mp changes.
+ *
+ * Return values:
+ *
+ * non-NULL ==> success, even if passed-in mp is not the same we pass out.
+ *
+ * If the packet was pulled up, the passed-in mp has been freed. If necessary,
+ * the *dpp slot has been reset, the pointer set to NULL, and the packet is
+ * now entirely copied.
+ *
+ * NULL ==> failure, and we've freed it already. No worries, caller,
+ * freemsgchain(NULL) will not panic and ends up being a NOP.
+ */
+static mblk_t *
 viona_tx_copy_headers(viona_vring_t *ring, iov_bunch_t *iob, mblk_t *mp,
-    mac_ether_offload_info_t *meoi)
+    viona_desb_t **dpp, mac_ether_offload_info_t *meoi)
 {
+	const uint32_t pkt_size = iob->ib_remain;
+	viona_desb_t *dp = *dpp;
+	mblk_t *pullup_mp = NULL;
+
 	ASSERT(mp->b_cont == NULL);
 
-	if (ring->vr_tx.vrt_desb == NULL) {
+	if (dp == NULL) {
 		/*
 		 * If not using guest data loaning through the desb, then we
 		 * expect viona_tx_alloc_headers() to have allocated space for
 		 * the entire packet, which we should copy now.
 		 */
-		const uint32_t pkt_size = iob->ib_remain;
-
-		VERIFY(MBLKTAIL(mp) >= pkt_size);
+		VERIFY3U(MBLKTAIL(mp), >=, pkt_size);
 		VERIFY(iov_bunch_copy(iob, mp->b_wptr, pkt_size));
 		mp->b_wptr += pkt_size;
 		mac_ether_offload_info(mp, meoi);
-		return (B_TRUE);
+		return (mp);
 	}
 
 	/*
@@ -686,47 +706,72 @@ viona_tx_copy_headers(viona_vring_t *ring, iov_bunch_t *iob, mblk_t *mp,
 	 * packet transmission, with the caveat that we must copy the packet
 	 * headers to prevent TOCTOU issues.
 	 */
-	const uint32_t copy_sz = MIN(iob->ib_remain, MBLKTAIL(mp));
+	const uint32_t copy_sz = MIN(pkt_size, MBLKTAIL(mp));
 
 	VERIFY(iov_bunch_copy(iob, mp->b_wptr, copy_sz));
 	mp->b_wptr += copy_sz;
 
 	if (iob->ib_remain == 0) {
 		mac_ether_offload_info(mp, meoi);
-		return (B_TRUE);
+		return (mp);
 	}
 
 	mac_ether_offload_info(mp, meoi);
 	if ((meoi->meoi_flags & MEOI_L2INFO_SET) == 0) {
 		/* If the L2 header cannot be parsed, give up now */
-		return (B_FALSE);
+		goto free_loaned_mp;
 	}
 	if ((meoi->meoi_flags & MEOI_L4INFO_SET) != 0) {
 		const uint32_t full_hdr_sz =
 		    meoi->meoi_l2hlen + meoi->meoi_l3hlen + meoi->meoi_l4hlen;
 		if (copy_sz >= full_hdr_sz) {
 			/* All headers are already copied */
-			return (B_TRUE);
+			return (mp);
 		}
 	}
 
 	/*
 	 * The full headers do not appear to be along for the ride yet, or the
-	 * packet bears a protocol we do not handle.  Just allocate a
-	 * buffer and copy the remainder of the packet.
+	 * packet bears a protocol we do not handle.  Just allocate a complete
+	 * new buffer for the entire packet so we don't have to mess with
+	 * hostile guests. This will also cause the viona_desb slot to get
+	 * cleared, and caller's *dpp set to NULL.
 	 */
 	const uint32_t remain_sz = iob->ib_remain;
-	mblk_t *remain_mp = allocb(remain_sz, 0);
-	if (remain_mp == NULL) {
-		return (B_FALSE);
-	}
-	VERIFY(iov_bunch_copy(iob, remain_mp->b_wptr, remain_sz));
-	remain_mp->b_wptr += remain_sz;
-	mp->b_cont = remain_mp;
-	/* Refresh header info now that we have copied the rest */
-	mac_ether_offload_info(mp, meoi);
+	VIONA_PROBE2(txcopyhdr_pullup, uint32_t, copy_sz, uint32_t, remain_sz);
+	VERIFY3U(copy_sz + remain_sz, ==, pkt_size);
 
-	return (B_TRUE);
+	const size_t header_pad = ring->vr_tx.vrt_header_pad;
+	pullup_mp = allocb(pkt_size + header_pad, 0);
+	if (pullup_mp != NULL) {
+		pullup_mp->b_rptr += header_pad;
+		pullup_mp->b_wptr += header_pad + copy_sz;
+		bcopy(mp->b_rptr, pullup_mp->b_rptr, copy_sz);
+		VERIFY(iov_bunch_copy(iob, pullup_mp->b_wptr, remain_sz));
+		pullup_mp->b_wptr += remain_sz;
+		/* Refresh header info now that we have copied the rest */
+		mac_ether_offload_info(pullup_mp, meoi);
+	}
+
+free_loaned_mp:
+	/*
+	 * We've either pulled up the loaned-buffer/desballoc-sourced
+	 * passed-in mblk chain into a freshly, and fully contiguous single
+	 * heap-allocated mblk. Or failed so badly that "pullup_mp" is NULL
+	 * and that's what we're returning.
+	 *
+	 * Either way, the incomplete desb buffer "dp" needs to be protected
+	 * from the freemsg(mp), which without an extra reference would perform
+	 * FULL viona_desb_release() in spite dp's inconsistent state.
+	 */
+	dp->d_ref++;
+	freemsg(mp);
+	VERIFY3U(dp->d_ref, ==, 2);
+	dp->d_len = 0;
+	dp->d_cookie = 0;
+	dp->d_ref = 0;
+	*dpp = NULL;
+	return (pullup_mp);
 }
 
 static size_t
@@ -800,12 +845,13 @@ viona_tx(viona_link_t *link, viona_vring_t *ring)
 
 	/*
 	 * Copy the the packet headers (L2 through L4, if present) to prevent
-	 * TOCTOU attacks in any subsequent consumers of that data.
+	 * TOCTOU attacks in any subsequent consumers of that data.  This
+	 * might require a full packet-pullup in pathological cases.
 	 */
 	mac_ether_offload_info_t meoi = { 0 };
-	if (!viona_tx_copy_headers(ring, &iob, mp_head, &meoi)) {
+	mp_head = viona_tx_copy_headers(ring, &iob, mp_head, &dp, &meoi);
+	if (mp_head == NULL)
 		goto drop_fail;
-	}
 
 	if (dp != NULL && iob.ib_remain != 0) {
 		/*
@@ -963,7 +1009,7 @@ drop_fail:
 		 * Take an additional reference on the desb handle (if present)
 		 * so any desballoc-sourced mblks can release their hold on it
 		 * without the handle reaching its final state and executing
-		 * its clean-up logic.
+		 * its clean-up logic (as seen in viona_desb_release()).
 		 */
 		dp->d_ref++;
 	}
