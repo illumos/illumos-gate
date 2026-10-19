@@ -2843,6 +2843,10 @@ const instable_t dis_opEVEXF2_MAP5[256] = {
 /*  [FC]  */	INVALID,		INVALID,		INVALID,		INVALID,
 };
 
+const instable_t dis_opEVEX_MAP6_80[2] = {
+/*  [00]  */	TNS("vbmacor16x16x16",EVEX_RMrX),	TNS("vbmacxor16x16x16",EVEX_RMrX)
+};
+
 const instable_t dis_opEVEX_MAP6[256] = {
 /*  [00]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [04]  */	INVALID,		INVALID,		INVALID,		INVALID,
@@ -2884,7 +2888,7 @@ const instable_t dis_opEVEX_MAP6[256] = {
 /*  [78]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [7C]  */	INVALID,		INVALID,		INVALID,		INVALID,
 
-/*  [80]  */	INVALID,		INVALID,		INVALID,		INVALID,
+/*  [80]  */	IND(dis_opEVEX_MAP6_80),TNS("vbitrevb",EVEX_MX),INVALID,		INVALID,
 /*  [84]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [88]  */	INVALID,		INVALID,		INVALID,		INVALID,
 /*  [8C]  */	INVALID,		INVALID,		INVALID,		INVALID,

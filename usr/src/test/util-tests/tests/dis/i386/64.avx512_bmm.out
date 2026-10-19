@@ -1,0 +1,90 @@
+    libdis_test:       62 e6 2c 48 80 e0  vbmacor16x16x16 %zmm0,%zmm10,%zmm20
+    libdis_test+0x6:   62 e6 14 48 80 38  vbmacor16x16x16 (%rax),%zmm13,%zmm23
+    libdis_test+0xc:   62 66 0c 48 80 80  vbmacor16x16x16 0x23(%rax),%zmm14,%zmm24
+                       23 00 00 00 
+    libdis_test+0x16:  62 66 74 40 80 5a  vbmacor16x16x16 0x80(%rdx),%zmm17,%zmm27
+                       02 
+    libdis_test+0x1d:  62 66 0c 48 80 80  vbmacor16x16x16 -0x23(%rax),%zmm14,%zmm24
+                       dd ff ff ff 
+    libdis_test+0x27:  62 66 74 40 80 5a  vbmacor16x16x16 -0x80(%rdx),%zmm17,%zmm27
+                       fe 
+    libdis_test+0x2e:  62 06 6c 40 80 a4  vbmacor16x16x16 0x7777(%r8,%r9,8),%zmm18,%zmm28
+                       c8 77 77 00 00 
+    libdis_test+0x39:  62 e6 2c 28 80 e0  vbmacor16x16x16 %ymm0,%ymm10,%ymm20
+    libdis_test+0x3f:  62 e6 14 28 80 38  vbmacor16x16x16 (%rax),%ymm13,%ymm23
+    libdis_test+0x45:  62 66 0c 28 80 80  vbmacor16x16x16 0x23(%rax),%ymm14,%ymm24
+                       23 00 00 00 
+    libdis_test+0x4f:  62 66 74 20 80 5a  vbmacor16x16x16 0x80(%rdx),%ymm17,%ymm27
+                       04 
+    libdis_test+0x56:  62 66 0c 28 80 80  vbmacor16x16x16 -0x23(%rax),%ymm14,%ymm24
+                       dd ff ff ff 
+    libdis_test+0x60:  62 66 74 20 80 5a  vbmacor16x16x16 -0x80(%rdx),%ymm17,%ymm27
+                       fc 
+    libdis_test+0x67:  62 06 6c 20 80 a4  vbmacor16x16x16 0x7777(%r8,%r9,8),%ymm18,%ymm28
+                       c8 77 77 00 00 
+    libdis_test+0x72:  62 e6 ac 48 80 e0  vbmacxor16x16x16 %zmm0,%zmm10,%zmm20
+    libdis_test+0x78:  62 e6 94 48 80 38  vbmacxor16x16x16 (%rax),%zmm13,%zmm23
+    libdis_test+0x7e:  62 66 8c 48 80 80  vbmacxor16x16x16 0x23(%rax),%zmm14,%zmm24
+                       23 00 00 00 
+    libdis_test+0x88:  62 66 f4 40 80 5a  vbmacxor16x16x16 0x80(%rdx),%zmm17,%zmm27
+                       02 
+    libdis_test+0x8f:  62 66 8c 48 80 80  vbmacxor16x16x16 -0x23(%rax),%zmm14,%zmm24
+                       dd ff ff ff 
+    libdis_test+0x99:  62 66 f4 40 80 5a  vbmacxor16x16x16 -0x80(%rdx),%zmm17,%zmm27
+                       fe 
+    libdis_test+0xa0:  62 06 ec 40 80 a4  vbmacxor16x16x16 0x7777(%r8,%r9,8),%zmm18,%zmm28
+                       c8 77 77 00 00 
+    libdis_test+0xab:  62 e6 ac 28 80 e0  vbmacxor16x16x16 %ymm0,%ymm10,%ymm20
+    libdis_test+0xb1:  62 e6 94 28 80 38  vbmacxor16x16x16 (%rax),%ymm13,%ymm23
+    libdis_test+0xb7:  62 66 8c 28 80 80  vbmacxor16x16x16 0x23(%rax),%ymm14,%ymm24
+                       23 00 00 00 
+    libdis_test+0xc1:  62 66 f4 20 80 5a  vbmacxor16x16x16 0x80(%rdx),%ymm17,%ymm27
+                       04 
+    libdis_test+0xc8:  62 66 8c 28 80 80  vbmacxor16x16x16 -0x23(%rax),%ymm14,%ymm24
+                       dd ff ff ff 
+    libdis_test+0xd2:  62 66 f4 20 80 5a  vbmacxor16x16x16 -0x80(%rdx),%ymm17,%ymm27
+                       fc 
+    libdis_test+0xd9:  62 06 ec 20 80 a4  vbmacxor16x16x16 0x7777(%r8,%r9,8),%ymm18,%ymm28
+                       c8 77 77 00 00 
+    libdis_test+0xe4:  62 c6 7c 48 81 e2  vbitrevb %zmm10,%zmm20
+    libdis_test+0xea:  62 c6 7c 49 81 eb  vbitrevb %zmm11,%zmm21{%k1}
+    libdis_test+0xf0:  62 c6 7c ca 81 f4  vbitrevb %zmm12,%zmm22{%k2}{z}
+    libdis_test+0xf6:  62 e6 7c 48 81 38  vbitrevb (%rax),%zmm23
+    libdis_test+0xfc:  62 76 7c 48 81 b0  vbitrevb 0x23(%rax),%zmm14
+                       23 00 00 00 
+    libdis_test+0x106: 62 76 7c 4b 81 bb  vbitrevb -0x23(%rbx),%zmm15{%k3}
+                       dd ff ff ff 
+    libdis_test+0x110: 62 e6 7c cc 81 41  vbitrevb 0x80(%rcx),%zmm16{%k4}{z}
+                       02 
+    libdis_test+0x117: 62 e6 7c 48 81 4a  vbitrevb -0x80(%rdx),%zmm17
+                       fe 
+    libdis_test+0x11e: 62 86 7c 48 81 94  vbitrevb 0x7777(%r8,%r9,8),%zmm18
+                       c8 77 77 00 00 
+    libdis_test+0x129: 62 c6 7c 28 81 e2  vbitrevb %ymm10,%ymm20
+    libdis_test+0x12f: 62 c6 7c 29 81 eb  vbitrevb %ymm11,%ymm21{%k1}
+    libdis_test+0x135: 62 c6 7c aa 81 f4  vbitrevb %ymm12,%ymm22{%k2}{z}
+    libdis_test+0x13b: 62 e6 7c 28 81 38  vbitrevb (%rax),%ymm23
+    libdis_test+0x141: 62 76 7c 28 81 b0  vbitrevb 0x23(%rax),%ymm14
+                       23 00 00 00 
+    libdis_test+0x14b: 62 76 7c 2b 81 bb  vbitrevb -0x23(%rbx),%ymm15{%k3}
+                       dd ff ff ff 
+    libdis_test+0x155: 62 e6 7c ac 81 41  vbitrevb 0x80(%rcx),%ymm16{%k4}{z}
+                       04 
+    libdis_test+0x15c: 62 e6 7c 28 81 4a  vbitrevb -0x80(%rdx),%ymm17
+                       fc 
+    libdis_test+0x163: 62 86 7c 28 81 94  vbitrevb 0x7777(%r8,%r9,8),%ymm18
+                       c8 77 77 00 00 
+    libdis_test+0x16e: 62 c6 7c 08 81 e2  vbitrevb %xmm10,%xmm20
+    libdis_test+0x174: 62 c6 7c 09 81 eb  vbitrevb %xmm11,%xmm21{%k1}
+    libdis_test+0x17a: 62 c6 7c 8a 81 f4  vbitrevb %xmm12,%xmm22{%k2}{z}
+    libdis_test+0x180: 62 e6 7c 08 81 38  vbitrevb (%rax),%xmm23
+    libdis_test+0x186: 62 76 7c 08 81 b0  vbitrevb 0x23(%rax),%xmm14
+                       23 00 00 00 
+    libdis_test+0x190: 62 76 7c 0b 81 bb  vbitrevb -0x23(%rbx),%xmm15{%k3}
+                       dd ff ff ff 
+    libdis_test+0x19a: 62 e6 7c 8c 81 41  vbitrevb 0x80(%rcx),%xmm16{%k4}{z}
+                       08 
+    libdis_test+0x1a1: 62 e6 7c 08 81 4a  vbitrevb -0x80(%rdx),%xmm17
+                       f8 
+    libdis_test+0x1a8: 62 86 7c 08 81 94  vbitrevb 0x7777(%r8,%r9,8),%xmm18
+                       c8 77 77 00 00 
