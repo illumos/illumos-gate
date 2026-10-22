@@ -1892,6 +1892,9 @@ file \
 file \
     path=opt/zfs-tests/tests/functional/cli_root/zpool_resilver/zpool_resilver_restart \
     mode=0555
+file \
+    path=opt/zfs-tests/tests/functional/cli_root/zpool_resilver/zpool_resilver_write_errors \
+    mode=0555
 dir  path=opt/zfs-tests/tests/functional/cli_root/zpool_scrub
 file path=opt/zfs-tests/tests/functional/cli_root/zpool_scrub/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zpool_scrub/setup mode=0555
