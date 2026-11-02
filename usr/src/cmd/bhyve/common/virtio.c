@@ -1230,6 +1230,21 @@ done:
 }
 
 /*
+ * Validate an MSI-X vector written by the guest for the configuration or a
+ * queue event. Anything beyond the end of the MSI-X table cannot be mapped
+ * so we return VIRTIO_MSI_NO_VECTOR. The return value is what the guest will
+ * then read back which lets it know about the failure. This also covers a
+ * device without MSI-X, where the table is empty.
+ */
+static uint16_t
+vi_msix_vector(const struct virtio_softc *vs, uint16_t vector)
+{
+	if (vector >= vs->vs_pi->pi_msix.table_count)
+		return (VIRTIO_MSI_NO_VECTOR);
+	return (vector);
+}
+
+/*
  * Handle legacy pci config space writes.
  *
  * If it's part of the legacy virtio config structure, do that.
@@ -1360,13 +1375,13 @@ bad:
 		}
 		break;
 	case VIRTIO_MSI_CONFIG_VECTOR:
-		vs->vs_msix_cfg_idx = value;
+		vs->vs_msix_cfg_idx = vi_msix_vector(vs, value);
 		break;
 	case VIRTIO_MSI_QUEUE_VECTOR:
 		if (vs->vs_curq >= vc->vc_nvq)
 			goto bad_qindex;
 		vq = &vs->vs_queues[vs->vs_curq];
-		vq->vq_msix_idx = value;
+		vq->vq_msix_idx = vi_msix_vector(vs, value);
 		if (vc->vc_set_msix != NULL)
 			vc->vc_set_msix(DEV_SOFTC(vs), vs->vs_curq);
 		break;
@@ -1628,7 +1643,7 @@ vi_pci_common_cfg_write(struct virtio_softc *vs, uint64_t offset, int size,
 		vs->vs_negotiated_caps &= hvfeat;
 		break;
 	case VIRTIO_PCI_COMMON_MSIX:
-		vs->vs_msix_cfg_idx = value;
+		vs->vs_msix_cfg_idx = vi_msix_vector(vs, value);
 		break;
 	case VIRTIO_PCI_COMMON_STATUS:
 		if (value == 0) {
@@ -1672,7 +1687,7 @@ vi_pci_common_cfg_write(struct virtio_softc *vs, uint64_t offset, int size,
 		}
 		break;
 	case VIRTIO_PCI_COMMON_Q_MSIX:
-		vq->vq_msix_idx = value;
+		vq->vq_msix_idx = vi_msix_vector(vs, value);
 		if (vc->vc_set_msix != NULL)
 			vc->vc_set_msix(DEV_SOFTC(vs), vs->vs_curq);
 		break;
