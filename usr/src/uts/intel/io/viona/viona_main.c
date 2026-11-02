@@ -374,6 +374,7 @@
 
 #include <sys/dlpi.h>
 #include <sys/vlan.h>
+#include <sys/dls.h>
 
 #include "viona_impl.h"
 
@@ -1092,10 +1093,12 @@ viona_ioc_create(viona_soft_state_t *ss, void *dptr, int md, cred_t *cr)
 	}
 
 	zid = crgetzoneid(cr);
+	if (!dls_devnet_islinkvisible(kvc.c_linkid, zid))
+		return (ENOENT);
+
 	nip = viona_neti_lookup_by_zid(zid);
-	if (nip == NULL) {
+	if (nip == NULL)
 		return (EIO);
-	}
 
 	if (!nip->vni_nethook.vnh_hooked) {
 		viona_neti_rele(nip);
