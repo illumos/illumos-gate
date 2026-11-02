@@ -6,6 +6,7 @@
  * Copyright (c) 2003, 2010, Oracle and/or its affiliates. All rights reserved.
  *
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #if !defined(lint)
@@ -2267,6 +2268,40 @@ static uint8_t ipf_eth_bcast_addr[ETHERADDRL] = {
 static uint8_t ipf_eth_ipv4_mcast[3] = { 0x01, 0x00, 0x5E };
 static uint8_t ipf_eth_ipv6_mcast[2] = { 0x33, 0x33 };
 
+/*
+ * Helper function that MAY want to be more broadly available/generalized.
+ *
+ * Returns B_TRUE if desired range of bytes in an arbitrary mblk chain is
+ * copied into dst. Returns B_FALSE if it can't. dstptr may be partially
+ * written into. (Could be clever about that too?)
+ */
+static boolean_t
+mp_extract_bytes(mblk_t *mp, void *dstptr, size_t bytes_in, size_t numbytes)
+{
+	uint8_t *dst = (uint8_t *)dstptr;
+	uint8_t *start;
+	size_t copysize;
+
+	while (mp != NULL) {
+		if (MBLKL(mp) <= bytes_in) {
+			bytes_in -= MBLKL(mp);
+			/* Proceed and let b_cont become next mp. */
+		} else {
+			start = mp->b_rptr + bytes_in;
+			bytes_in = 0;
+			copysize = MIN(numbytes, mp->b_wptr - start);
+			bcopy(start, dst, copysize);
+			if (copysize == numbytes)
+				break; /* All set! */
+			dst += copysize;
+			numbytes -= copysize;
+		}
+		mp = mp->b_cont;
+	}
+
+	return (mp != NULL);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Function:	ipf_hook_ether                                              */
 /* Returns:	int - 0 == packet ok, else problem, free packet if not done */
@@ -2289,7 +2324,7 @@ static uint8_t ipf_eth_ipv6_mcast[2] = { 0x33, 0x33 };
 int ipf_hook_ether(hook_event_token_t token, hook_data_t info, void *arg,
     boolean_t out)
 {
-	struct ether_header *ethp;
+	struct ether_header *ethp, eh_storage;
 	hook_pkt_event_t *hpe = (hook_pkt_event_t *)info;
 	mblk_t *mp;
 	size_t offset, len;
@@ -2297,25 +2332,46 @@ int ipf_hook_ether(hook_event_token_t token, hook_data_t info, void *arg,
 	boolean_t v6;
 
 	/*
-	 * viona will only pass us mblks with the L2 header contained in a
-	 * single data block.
+	 * viona will usually pass us mblks with the L2 header contained in a
+	 * single data block, but we cannot be sure because viona may pass to
+	 * us via whatever mac(9e) feeds it.
 	 */
 	mp = *hpe->hpe_mp;
 	len = MBLKL(mp);
 
-	VERIFY3S(len, >=, sizeof (struct ether_header));
-
-	ethp = (struct ether_header *)mp->b_rptr;
-	if ((etype = ntohs(ethp->ether_type)) == ETHERTYPE_VLAN) {
-		struct ether_vlan_header *evh =
-		    (struct ether_vlan_header *)ethp;
-
-		VERIFY3S(len, >=, sizeof (struct ether_vlan_header));
-
-		etype = ntohs(evh->ether_type);
-		offset = sizeof (*evh);
+	if (len >= sizeof (struct ether_header)) {
+		/* Fast path */
+		ethp = (struct ether_header *)mp->b_rptr;
 	} else {
-		offset = sizeof (*ethp);
+		/* Slow path */
+		if (!mp_extract_bytes(mp, &eh_storage, 0, sizeof (*ethp))) {
+			freemsg(*hpe->hpe_mp);
+			*hpe->hpe_mp = NULL;
+			return (-1);
+		}
+		ethp = &eh_storage;
+	}
+
+	etype = ntohs(ethp->ether_type);
+
+	if (etype != ETHERTYPE_VLAN) {
+		/* Fast path */
+		offset = sizeof (struct ether_header);
+	} else {
+		if (len >= sizeof (struct ether_vlan_header)) {
+			/* Fast path (VLAN) */
+			etype = ntohs(((struct ether_vlan_header *)ethp)->
+			    ether_type);
+		} else if (!mp_extract_bytes(mp, &etype, offsetof(
+		    struct ether_vlan_header, ether_type), sizeof (etype))) {
+			/* Slow path (failure) */
+			freemsg(*hpe->hpe_mp);
+			*hpe->hpe_mp = NULL;
+			return (-1);
+		} else {
+			etype = ntohs(etype);
+		}
+		offset = sizeof (struct ether_vlan_header);
 	}
 
 	/*
