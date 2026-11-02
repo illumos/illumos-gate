@@ -362,6 +362,12 @@ pci_vtblk_proc(struct pci_vtblk_softc *sc, struct vqueue_info *vq)
 	 * know is writable having checked above.
 	 */
 	siov = &iov[niov - 1];
+	if (iob.ib_remain == 0 || siov->iov_len == 0) {
+		EPRINTLN("vioblk: no room for status byte, chain len 0x%zx",
+		    len);
+		vq_relchain(vq, req.idx, 0);
+		return;
+	}
 	io->io_status = (uint8_t *)&siov->iov_base[siov->iov_len - 1];
 	iob.ib_remain--;
 

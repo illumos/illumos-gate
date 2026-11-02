@@ -789,6 +789,10 @@ pci_viona_control(struct vqueue_info *vq)
 	 * checked that there is only one writable, it's at the end, and the
 	 * right size; it's the acknowledgement byte.
 	 */
+	if (iob.ib_remain == 0) {
+		EPRINTLN("viona: control chain too short, len=0x%zx", len);
+		goto drop;
+	}
 	ackp = (uint8_t *)iov[req.readable].iov_base;
 	iob.ib_remain--;
 

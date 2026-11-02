@@ -1511,7 +1511,7 @@ iov_bunch_next_chunk(iov_bunch_t *iob, caddr_t *chunk, uint32_t *chunk_sz)
 		return (false);
 	}
 
-	*chunk_sz = iob->ib_iov->iov_len - iob->ib_offset;
+	*chunk_sz = MIN(iob->ib_iov->iov_len - iob->ib_offset, iob->ib_remain);
 	*chunk = (caddr_t)iob->ib_iov->iov_base + iob->ib_offset;
 	iob->ib_remain -= *chunk_sz;
 	iob->ib_iov++;
