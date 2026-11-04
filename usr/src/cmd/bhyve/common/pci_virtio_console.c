@@ -769,7 +769,7 @@ pci_vtcon_init(struct pci_devinst *pi, nvlist_t *nvl)
 	sc->vsc_vs.vs_mtx = &sc->vsc_mtx;
 
 	for (i = 0; i < VTCON_MAXQ; i++) {
-		sc->vsc_queues[i].vq_qsize = VTCON_RINGSZ;
+		vi_vq_set_qsize(&sc->vsc_queues[i], VTCON_RINGSZ);
 		sc->vsc_queues[i].vq_notify = i % 2 == 0
 		    ? pci_vtcon_notify_rx
 		    : pci_vtcon_notify_tx;

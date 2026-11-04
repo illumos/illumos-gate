@@ -345,10 +345,17 @@ struct virtio_consts {
 };
 
 /*
+ * The largest queue size permitted by the virtio specification.
+ */
+#define	VQ_QSIZE_MAX	32768
+
+/*
  * Data structure allocated (statically) per virtual queue.
  *
- * Drivers may change vq_qsize after a reset.  When the guest OS
- * requests a device reset, the hypervisor first calls
+ * Device models declare the maximum size of each queue with
+ * vi_vq_set_qsize().  A modern driver may reduce vq_qsize below that
+ * maximum after a reset, and a reset restores the maximum.  When the
+ * guest OS requests a device reset, the hypervisor first calls
  * vs->vs_vc->vc_reset(); then the data structure below is
  * reinitialized (for each virtqueue: vs->vs_vc->vc_nvq).
  *
@@ -366,6 +373,7 @@ struct virtio_consts {
 #define	VQ_ENABLED	0x02	/* set if the queue was enabled */
 struct vqueue_info {
 	uint16_t vq_qsize;	/* size of this queue (a power of 2) */
+	uint16_t vq_qsize_max;	/* maximum size presented by the device */
 	void	(*vq_notify)(void *, struct vqueue_info *);
 				/* called instead of vc_notify, if not NULL */
 
@@ -562,6 +570,7 @@ uint64_t vi_pci_read(struct pci_devinst *pi, int baridx, uint64_t offset,
 void	vi_pci_write(struct pci_devinst *pi, int baridx, uint64_t offset,
 	    int size, uint64_t value);
 
+void	vi_vq_set_qsize(struct vqueue_info *, uint16_t);
 void	vi_vq_init(struct virtio_softc *);
 void	vi_legacy_vq_init(struct virtio_softc *, uint32_t);
 

@@ -401,7 +401,7 @@ pci_vt9p_init(struct pci_devinst *pi, nvlist_t *nvl)
 
 	vi_softc_linkup(&sc->vsc_vs, &vt9p_vi_consts, sc, pi, &sc->vsc_vq);
 	sc->vsc_vs.vs_mtx = &sc->vsc_mtx;
-	sc->vsc_vq.vq_qsize = VT9P_RINGSZ;
+	vi_vq_set_qsize(&sc->vsc_vq, VT9P_RINGSZ);
 
 	/* initialize config space */
 	vi_pci_init(pi, VIRTIO_MODE_TRANSITIONAL, VIRTIO_DEV_9P, VIRTIO_ID_9P,

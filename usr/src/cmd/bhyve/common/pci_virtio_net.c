@@ -649,12 +649,12 @@ pci_vtnet_init(struct pci_devinst *pi, nvlist_t *nvl)
 	sc->vsc_consts = vtnet_vi_consts;
 	pthread_mutex_init(&sc->vsc_mtx, NULL);
 
-	sc->vsc_queues[VTNET_RXQ].vq_qsize = VTNET_RINGSZ;
+	vi_vq_set_qsize(&sc->vsc_queues[VTNET_RXQ], VTNET_RINGSZ);
 	sc->vsc_queues[VTNET_RXQ].vq_notify = pci_vtnet_ping_rxq;
-	sc->vsc_queues[VTNET_TXQ].vq_qsize = VTNET_RINGSZ;
+	vi_vq_set_qsize(&sc->vsc_queues[VTNET_TXQ], VTNET_RINGSZ);
 	sc->vsc_queues[VTNET_TXQ].vq_notify = pci_vtnet_ping_txq;
 #ifdef notyet
-	sc->vsc_queues[VTNET_CTLQ].vq_qsize = VTNET_RINGSZ;
+	vi_vq_set_qsize(&sc->vsc_queues[VTNET_CTLQ], VTNET_RINGSZ);
 	sc->vsc_queues[VTNET_CTLQ].vq_notify = pci_vtnet_ping_ctlq;
 #endif
 

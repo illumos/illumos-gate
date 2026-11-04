@@ -583,7 +583,7 @@ pci_vtblk_init(struct pci_devinst *pi, nvlist_t *nvl)
 	vi_softc_linkup(&sc->vbsc_vs, &sc->vbsc_consts, sc, pi, &sc->vbsc_vq);
 	sc->vbsc_vs.vs_mtx = &sc->vsc_mtx;
 
-	sc->vbsc_vq.vq_qsize = VTBLK_RINGSZ;
+	vi_vq_set_qsize(&sc->vbsc_vq, VTBLK_RINGSZ);
 	/* sc->vbsc_vq.vq_notify = we have no per-queue notify */
 
 	/*

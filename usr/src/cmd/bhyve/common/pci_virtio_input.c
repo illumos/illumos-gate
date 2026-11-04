@@ -741,9 +741,9 @@ pci_vtinput_init(struct pci_devinst *pi, nvlist_t *nvl)
 	sc->vsc_vs.vs_mtx = &sc->vsc_mtx;
 
 	/* init virtio queues */
-	sc->vsc_queues[VTINPUT_EVENTQ].vq_qsize = VTINPUT_RINGSZ;
+	vi_vq_set_qsize(&sc->vsc_queues[VTINPUT_EVENTQ], VTINPUT_RINGSZ);
 	sc->vsc_queues[VTINPUT_EVENTQ].vq_notify = pci_vtinput_notify_eventq;
-	sc->vsc_queues[VTINPUT_STATUSQ].vq_qsize = VTINPUT_RINGSZ;
+	vi_vq_set_qsize(&sc->vsc_queues[VTINPUT_STATUSQ], VTINPUT_RINGSZ);
 	sc->vsc_queues[VTINPUT_STATUSQ].vq_notify = pci_vtinput_notify_statusq;
 
 	/* initialize config space */

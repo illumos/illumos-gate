@@ -50,6 +50,7 @@
 #include <sys/uio.h>
 #include <sys/time.h>
 #include <sys/queue.h>
+#include <sys/sysmacros.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -1406,6 +1407,12 @@ pci_vtscsi_init(struct pci_devinst *pi, nvlist_t *nvl)
 	    VTSCSI_MAX_RINGSZ, &sc->vss_req_ringsz) != 0)
 		goto fail;
 
+	if (!ISP2(sc->vss_ctl_ringsz) || !ISP2(sc->vss_evt_ringsz) ||
+	    !ISP2(sc->vss_req_ringsz)) {
+		EPRINTLN("ring sizes must be a power of 2");
+		goto fail;
+	}
+
 	if (pci_vtscsi_get_config_num(nvl, "thr_per_q", VTSCSI_MIN_THR_PER_Q,
 	    VTSCSI_MAX_THR_PER_Q, &sc->vss_thr_per_q) != 0)
 		goto fail;
@@ -1489,18 +1496,18 @@ pci_vtscsi_init(struct pci_devinst *pi, nvlist_t *nvl)
 	pthread_mutex_unlock(&sc->vss_mtx);
 
 	/* virtqueue 0: control queue */
-	sc->vss_vq[0].vq_qsize = sc->vss_ctl_ringsz;
+	vi_vq_set_qsize(&sc->vss_vq[0], sc->vss_ctl_ringsz);
 	sc->vss_vq[0].vq_notify = pci_vtscsi_controlq_notify;
 
 	/* virtqueue 1: event queue */
-	sc->vss_vq[1].vq_qsize = sc->vss_evt_ringsz;
+	vi_vq_set_qsize(&sc->vss_vq[1], sc->vss_evt_ringsz);
 	sc->vss_vq[1].vq_notify = pci_vtscsi_eventq_notify;
 
 	/* virtqueue 2-n: request queues */
 	for (q = VIRTIO_SCSI_ADDL_Q; q < sc->vss_vi_consts.vc_nvq; q++) {
 		int rq = q - VIRTIO_SCSI_ADDL_Q;
 
-		sc->vss_vq[q].vq_qsize = sc->vss_req_ringsz;
+		vi_vq_set_qsize(&sc->vss_vq[q], sc->vss_req_ringsz);
 		sc->vss_vq[q].vq_notify = pci_vtscsi_requestq_notify;
 
 		err = pci_vtscsi_init_queue(sc, &sc->vss_queues[rq], q);

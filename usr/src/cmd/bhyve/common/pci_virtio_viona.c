@@ -313,11 +313,11 @@ pci_viona_qalloc(struct pci_viona_softc *sc, int pairs)
 	vc->vc_nvq = nqueues;
 
 	for (uint_t i = 0; i < vc->vc_nvq; i++) {
-		sc->vsc_queues[i].vq_qsize =
-		    IS_RXQ(i) ? sc->vsc_vq_rxsize : sc->vsc_vq_txsize;
+		vi_vq_set_qsize(&sc->vsc_queues[i],
+		    IS_RXQ(i) ? sc->vsc_vq_rxsize : sc->vsc_vq_txsize);
 		sc->vsc_queues[i].vq_notify = NULL;
 	}
-	VIONA_CTLQ(sc)->vq_qsize = VIONA_CTLQ_SIZE;
+	vi_vq_set_qsize(VIONA_CTLQ(sc), VIONA_CTLQ_SIZE);
 	VIONA_CTLQ(sc)->vq_notify = pci_viona_ctlqnotify;
 
 	vi_queue_linkup(&sc->vsc_vs, sc->vsc_queues);

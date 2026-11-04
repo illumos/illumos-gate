@@ -194,7 +194,7 @@ pci_vtrnd_init(struct pci_devinst *pi, nvlist_t *nvl __unused)
 	vi_softc_linkup(&sc->vrsc_vs, &vtrnd_vi_consts, sc, pi, &sc->vrsc_vq);
 	sc->vrsc_vs.vs_mtx = &sc->vrsc_mtx;
 
-	sc->vrsc_vq.vq_qsize = VTRND_RINGSZ;
+	vi_vq_set_qsize(&sc->vrsc_vq, VTRND_RINGSZ);
 
 	/* keep /dev/random opened while emulating */
 	sc->vrsc_fd = fd;

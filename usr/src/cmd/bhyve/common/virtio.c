@@ -116,6 +116,20 @@ vi_queue_linkup(struct virtio_softc *vs, struct vqueue_info *queues)
 }
 
 /*
+ * Declare the maximum size of a virtqueue. This is the size which the
+ * device presents to the driver. A modern driver may subsequently reduce
+ * the size in use, and a device reset restores the maximum.
+ */
+void
+vi_vq_set_qsize(struct vqueue_info *vq, uint16_t qsize)
+{
+	assert(qsize != 0 && ISP2(qsize) && qsize <= VQ_QSIZE_MAX);
+
+	vq->vq_qsize_max = qsize;
+	vq->vq_qsize = qsize;
+}
+
+/*
  * Link a virtio_softc to its constants, the device softc, and
  * the PCI emulation.
  */
@@ -137,6 +151,8 @@ vi_softc_linkup(struct virtio_softc *vs, struct virtio_consts *vc,
  * all the queues become invalid (though we don't wipe out the
  * internal pointers, we just clear the VQ_ALLOC flag).
  *
+ * Each queue returns to the maximum size declared by the device model.
+ *
  * It resets negotiated features to "none".
  *
  * If MSI-X is enabled, this also resets all the vectors to NO_VECTOR.
@@ -153,6 +169,7 @@ vi_reset_dev(struct virtio_softc *vs)
 	nvq = vs->vs_vc->vc_nvq;
 	for (vq = vs->vs_queues, i = 0; i < nvq; vq++, i++) {
 		vq->vq_flags = 0;
+		vq->vq_qsize = vq->vq_qsize_max;
 		vq->vq_last_avail = 0;
 		vq->vq_next_used = 0;
 		vq->vq_save_used = 0;
@@ -1675,13 +1692,20 @@ vi_pci_common_cfg_write(struct virtio_softc *vs, uint64_t offset, int size,
 		break;
 	case VIRTIO_PCI_COMMON_Q_SIZE:
 		/*
-		 * If the guest has passed us a queue size that is not a power
-		 * of two, something is very wrong.
+		 * The driver may reduce the queue size from the maximum which
+		 * the device presented, but the result must still be a
+		 * non-zero power of two. Anything else means that something
+		 * is very wrong, and the device models rely on the size being
+		 * bounded.
 		 */
-		if (!ISP2(value)) {
+		if (value == 0 || !ISP2(value)) {
 			vi_error(vs, "Bad queue size 0x%" PRIx64
 			    " for qid 0x%x, not power of 2",
 			    value, vq->vq_num);
+		} else if (value > vq->vq_qsize_max) {
+			vi_error(vs, "Bad queue size 0x%" PRIx64
+			    " for qid 0x%x, maximum is 0x%x",
+			    value, vq->vq_num, vq->vq_qsize_max);
 		} else {
 			vq->vq_qsize = value;
 		}
