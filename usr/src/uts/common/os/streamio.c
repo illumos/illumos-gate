@@ -26,6 +26,7 @@
  * Copyright (c) 1988, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2017 Joyent, Inc.
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 RackTop Systems Inc.
  */
 
 #include <sys/types.h>
@@ -5241,6 +5242,7 @@ strioctl(struct vnode *vp, int cmd, intptr_t arg, int flag, int copyflag,
 		t_uscalar_t	ival;
 		ssize_t msgsize;
 		struct strbuf mctl;
+		int ctllen, offset;
 
 		STRUCT_INIT(strfdinsert, flag);
 		if (stp->sd_flag & STRHUP)
@@ -5253,9 +5255,17 @@ strioctl(struct vnode *vp, int cmd, intptr_t arg, int flag, int copyflag,
 		if (error)
 			return (error);
 
-		if (STRUCT_FGET(strfdinsert, offset) < 0 ||
-		    (STRUCT_FGET(strfdinsert, offset) %
-		    sizeof (t_uscalar_t)) != 0)
+		ctllen = STRUCT_FGET(strfdinsert, ctlbuf.len);
+		offset = STRUCT_FGET(strfdinsert, offset);
+		if (ctllen < 0 || offset < 0)
+			return (EINVAL);
+
+		/*
+		 * The inserted value must fit entirely in the control buffer.
+		 */
+		if ((offset % sizeof (t_uscalar_t)) != 0 ||
+		    ctllen < (int)sizeof (t_uscalar_t) ||
+		    offset > ctllen - (int)sizeof (t_uscalar_t))
 			return (EINVAL);
 		if ((resftp = getf(STRUCT_FGET(strfdinsert, fildes))) != NULL) {
 			if ((resstp = resftp->f_vnode->v_stream) == NULL) {
@@ -5303,12 +5313,6 @@ strioctl(struct vnode *vp, int cmd, intptr_t arg, int flag, int copyflag,
 		ival = (t_uscalar_t)getminor(resftp->f_vnode->v_rdev);
 #endif	/* _ILP32 */
 
-		if (STRUCT_FGET(strfdinsert, ctlbuf.len) <
-		    STRUCT_FGET(strfdinsert, offset) + sizeof (t_uscalar_t)) {
-			releasef(STRUCT_FGET(strfdinsert, fildes));
-			return (EINVAL);
-		}
-
 		/*
 		 * Check for legal flag value.
 		 */
@@ -5338,7 +5342,7 @@ strioctl(struct vnode *vp, int cmd, intptr_t arg, int flag, int copyflag,
 			msgsize = 0;
 		if ((msgsize < rmin) ||
 		    ((msgsize > rmax) && (rmax != INFPSZ)) ||
-		    (STRUCT_FGET(strfdinsert, ctlbuf.len) > strctlsz)) {
+		    (ctllen > strctlsz)) {
 			releasef(STRUCT_FGET(strfdinsert, fildes));
 			return (ERANGE);
 		}
@@ -5366,7 +5370,7 @@ strioctl(struct vnode *vp, int cmd, intptr_t arg, int flag, int copyflag,
 		 * ctlbuf to pass down into strmakemsg().
 		 */
 		mctl.maxlen = STRUCT_FGET(strfdinsert, ctlbuf.maxlen);
-		mctl.len = STRUCT_FGET(strfdinsert, ctlbuf.len);
+		mctl.len = ctllen;
 		mctl.buf = STRUCT_FGETP(strfdinsert, ctlbuf.buf);
 
 		iov.iov_base = STRUCT_FGETP(strfdinsert, databuf.buf);
@@ -5393,8 +5397,7 @@ strioctl(struct vnode *vp, int cmd, intptr_t arg, int flag, int copyflag,
 		 * Place the possibly reencoded queue pointer 'offset' bytes
 		 * from the start of the control portion of the message.
 		 */
-		*((t_uscalar_t *)(mp->b_rptr +
-		    STRUCT_FGET(strfdinsert, offset))) = ival;
+		*((t_uscalar_t *)(mp->b_rptr + offset)) = ival;
 
 		/*
 		 * Put message downstream.

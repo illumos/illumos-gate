@@ -21,6 +21,7 @@
 /*
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 RackTop Systems Inc.
  */
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
 /*	  All Rights Reserved	*/
@@ -298,6 +299,7 @@ int		tim_cnt = 0;
 
 static void tilog(char *, t_scalar_t);
 static void tilogp(char *, uintptr_t);
+static boolean_t tim_unitdata_req_valid(mblk_t *);
 static mblk_t *tim_filladdr(queue_t *, mblk_t *, boolean_t);
 static void tim_addlink(struct tim_tim	*);
 static void tim_dellink(struct tim_tim	*);
@@ -1505,9 +1507,17 @@ timodwput(queue_t *q, mblk_t *mp)
 		break;
 	case M_PROTO:
 	case M_PCPROTO:
+		if (MBLKL(mp) < sizeof (t_scalar_t)) {
+			merror(q, mp, EPROTO);
+			return (0);
+		}
 		pptr = (union T_primitives *)mp->b_rptr;
 		switch (pptr->type) {
 		case T_UNITDATA_REQ:
+			if (!tim_unitdata_req_valid(mp)) {
+				merror(q, mp, EPROTO);
+				return (0);
+			}
 			tp = (struct tim_tim *)q->q_ptr;
 			ASSERT(tp);
 			if (tp->tim_flags & CLTS) {
@@ -1956,6 +1966,10 @@ getname:
 		break;
 
 		case T_UNITDATA_REQ:
+			if (!tim_unitdata_req_valid(mp)) {
+				merror(q, mp, EPROTO);
+				return (1);
+			}
 			if (tp->tim_flags & CLTS) {
 				tmp = tim_filladdr(q, mp, B_TRUE);
 				if (tmp == NULL) {
@@ -2407,8 +2421,41 @@ ti_doname(
 
 
 /*
+ * Destination and option offsets are relative to b_rptr and their ranges
+ * must lie within the protocol block.  A zero length makes the corresponding
+ * offset irrelevant.
+ */
+static boolean_t
+tim_unitdata_req_valid(mblk_t *mp)
+{
+	struct T_unitdata_req *up;
+	size_t len = MBLKL(mp);
+
+	if (len < sizeof (*up))
+		return (B_FALSE);
+	up = (struct T_unitdata_req *)mp->b_rptr;
+	if (up->DEST_length < 0)
+		return (B_FALSE);
+	if (up->DEST_length != 0 &&
+	    (up->DEST_offset < (t_scalar_t)sizeof (*up) ||
+	    up->DEST_offset > len ||
+	    up->DEST_length > len - up->DEST_offset))
+		return (B_FALSE);
+	if (up->OPT_length < 0)
+		return (B_FALSE);
+	if (up->OPT_length == 0)
+		return (B_TRUE);
+	if (up->OPT_offset < (t_scalar_t)sizeof (*up) ||
+	    up->OPT_offset > len ||
+	    up->OPT_length > len - up->OPT_offset)
+		return (B_FALSE);
+	return (B_TRUE);
+}
+
+/*
  * Fill in the address of a connectionless data packet if a connect
  * had been done on this endpoint.
+ * T_UNITDATA_REQ messages must first pass tim_unitdata_req_valid().
  */
 static mblk_t *
 tim_filladdr(queue_t *q, mblk_t *mp, boolean_t dorecover)
@@ -2468,7 +2515,7 @@ tim_filladdr(queue_t *q, mblk_t *mp, boolean_t dorecover)
 				nup->OPT_length = up->OPT_length;
 				nup->OPT_offset =
 				    sizeof (struct T_unitdata_req) + plen;
-				bcopy((mp->b_wptr + up->OPT_offset), bp->b_wptr,
+				bcopy(mp->b_rptr + up->OPT_offset, bp->b_wptr,
 				    up->OPT_length);
 				bp->b_wptr += up->OPT_length;
 			}
