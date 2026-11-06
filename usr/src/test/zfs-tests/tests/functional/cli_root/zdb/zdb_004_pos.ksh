@@ -13,6 +13,7 @@
 
 #
 # Copyright (c) 2017 by Lawrence Livermore National Security, LLC.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
@@ -37,8 +38,9 @@ log_onexit cleanup
 function cleanup
 {
 	datasetexists $TESTPOOL && destroy_pool $TESTPOOL
+	# Given a disk name, labelclear finds the pool on slice 0.
 	for DISK in $DISKS; do
-		zpool labelclear -f $DEV_RDSKDIR/$DISK
+		zpool labelclear -f $DISK
 	done
 }
 
@@ -64,15 +66,13 @@ log_note "vdev 1: ub_dump_counts $ub_dump_counts"
 
 set -A dump_count $ub_dump_counts
 for label in 0 1 2 3; do
-	if [[ $label -lt 2 ]]; then
-		[[ ${dump_count[$label]} -eq 0 ]] && \
+	if (( label < 2 )); then
+		(( dump_count[label] == 0 )) && \
 		    log_fail "zdb incorrectly dumps duplicate uberblocks"
 	else
-		[[ ${dump_count[$label]} -ne 0 ]] && \
+		(( dump_count[label] != 0 )) && \
 		    log_fail "zdb incorrectly dumps duplicate uberblocks"
 	fi
 done
-
-cleanup
 
 log_pass "zdb produces unique dumps of uberblocks"

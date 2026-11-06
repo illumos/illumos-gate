@@ -27,6 +27,7 @@
 
 #
 # Copyright (c) 2013, 2016 by Delphix. All rights reserved.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/tests/functional/slog/slog.kshlib
@@ -47,7 +48,7 @@ verify_runnable "global"
 function cleanup_testenv
 {
 	cleanup
-	[[ -n $lofidev ]] && $LOFIADM -d $lofidev
+	[[ -n $lofidev ]] && log_must lofiadm -d $lofidev
 }
 
 log_assert "Verify slog device can be disk, file, lofi device or any device " \
