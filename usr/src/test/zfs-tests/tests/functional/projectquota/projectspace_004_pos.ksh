@@ -28,49 +28,68 @@
 #
 # Copyright (c) 2017 by Fan Yong. Fan rights reserved.
 # Copyright 2019 Joyent, Inc.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/tests/functional/projectquota/projectquota_common.kshlib
 
 #
 # DESCRIPTION:
-#	Check 'df' command on the directory with INHERIT (project ID) flag
+#	Check 'df' command on a file system whose root directory has the
+#	INHERIT (project ID) flag
 #
+#	On illumos, statvfs(2) is given no vnode, so ZFS reports the project
+#	quota of the file system's root directory (see zfs_statvfs()); and
+#	df(8) takes the total size of a ZFS file system from its dataset
+#	quotas, so check the available space and the file counts instead.
 #
 # STRATEGY:
-#	1. set project [obj]quota on the directory
-#	2. set project ID and inherit flag on the directoty
-#	3. run 'df [-i]' on the directory and check the result
+#	1. set project [obj]quota on the file system
+#	2. set project ID and inherit flag on the file system's root
+#	3. write 50m as that project
+#	4. run 'df -b' and 'df -g' on the directory and check the result
 #
 
 function cleanup
 {
-	if datasetexists $snap_fs; then
-		log_must zfs destroy $snap_fs
-	fi
-
+	log_must zfs project -C $TESTDIR
 	log_must cleanup_projectquota
 }
 
 log_onexit cleanup
 
-log_assert "Check 'df' on dir with inherit project shows the project quota/used"
+log_assert "Check 'df' on fs with inherit project root shows the project quota"
 
 log_must zfs set projectquota@$PRJID1=100m $QFS
 log_must zfs set projectobjquota@$PRJID1=100 $QFS
 mkmount_writable $QFS
+log_must zfs project -s -p $PRJID1 $TESTDIR
 log_must user_run $PUSER mkdir $PRJDIR
-# log_must chattr +P -p $PRJID1 $PRJDIR
-log_must zfs project -s -p $PRJID1 $PRJDIR
 log_must user_run $PUSER mkfile 50m $PRJDIR/qf
 sync_pool
 
-total=$(df -b $PRJDIR | tail -n 1 | awk '{ print $2 }')
-[[ $total -ge 9590000 && $total -le 9598900 ]] || \
-    log_fail "expect '9590000-9598900' resource, but got '$total'"
+#
+# Compare with the project's own usage rather than fixed numbers: objects
+# removed by earlier tests in this file system can still be charged to the
+# project until they are reclaimed.
+#
+used=$(get_value "projectused@$PRJID1" $QFS)
+objused=$(get_value "projectobjused@$PRJID1" $QFS)
+(( used >= 50 * 1024 * 1024 && objused >= 3 )) || \
+    log_fail "projectused $used or projectobjused $objused too small"
 
-# -i invalid on illumos
-# used=$(df -i $PRJDIR | tail -n 1 | awk '{ print $5 }')
-# [[ "$used" == "2%" ]] || log_fail "expect '2%' used, but got '$used'"
+# 100m quota - used, in KB
+exp_avail=$(((100 * 1024 * 1024 - used) / 1024))
+avail=$(df -b $PRJDIR | awk 'END { print $2 }')
+(( avail == exp_avail )) || \
+    log_fail "expect '$exp_avail' KB available, but got '$avail'"
 
-log_pass "'df' on the directory with inherit project ID flag pass as expect"
+exp_ffree=$((100 - objused))
+set -- $(df -g $PRJDIR | awk '/total files/ { f = $(NF-2) }
+    /free files/ { ff = $1 } END { print f, ff }')
+files=$1 ffree=$2
+(( files == 100 )) || log_fail "expect '100' total files, but got '$files'"
+(( ffree == exp_ffree )) || \
+    log_fail "expect '$exp_ffree' free files, but got '$ffree'"
+
+log_pass "'df' on the fs with inherit project ID root flag pass as expect"

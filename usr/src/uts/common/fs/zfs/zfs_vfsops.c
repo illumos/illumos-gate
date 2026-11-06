@@ -2151,12 +2151,11 @@ zfs_statvfs(vfs_t *vfsp, struct statvfs64 *statp)
 		 * potential difference from ZoL.
 		 */
 		if (zfs_zget(zfsvfs, zfsvfs->z_root, &zp) == 0) {
-			uint32_t bshift = ddi_fls(statp->f_bsize) - 1;
-
+			/* Block counts are in units of f_frsize. */
 			if (zp->z_pflags & ZFS_PROJINHERIT && zp->z_projid &&
 			    zpl_is_valid_projid(zp->z_projid))
 				err = zfs_statfs_project(zfsvfs, zp, statp,
-				    bshift);
+				    SPA_MINBLOCKSHIFT);
 			VN_RELE(ZTOV(zp));
 		}
 	}
