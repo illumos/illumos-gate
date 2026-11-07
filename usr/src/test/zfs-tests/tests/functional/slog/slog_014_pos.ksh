@@ -28,6 +28,7 @@
 #
 # Copyright (c) 2013, 2018 by Delphix. All rights reserved.
 # Copyright 2019 RackTop Systems.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/tests/functional/slog/slog.kshlib
@@ -45,6 +46,7 @@
 verify_runnable "global"
 
 log_assert "log device can survive when one of the pool device get corrupted."
+log_onexit cleanup
 log_must setup
 
 for type in "mirror" "raidz" "raidz2"; do
