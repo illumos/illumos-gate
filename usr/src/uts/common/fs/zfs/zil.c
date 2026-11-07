@@ -3050,7 +3050,12 @@ zil_sync(zilog_t *zilog, dmu_tx_t *tx)
 			 * then this block could erroneously appear valid.
 			 * To guard against this, assign a new GUID to the new
 			 * log chain so it doesn't matter what blk points to.
+			 *
+			 * The block keeps its DVA and birth txg, so evict any
+			 * ARC copy of its old contents (e.g. from zil_claim());
+			 * it would no longer match the new chain's checksum.
 			 */
+			arc_freed(zilog->zl_spa, &blk);
 			zil_init_log_chain(zilog, &blk);
 			zh->zh_log = blk;
 		}
