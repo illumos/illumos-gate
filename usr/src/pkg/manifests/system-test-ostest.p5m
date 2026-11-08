@@ -194,6 +194,8 @@ file path=opt/os-tests/tests/libtopo/digraph-test-in-badelement.xml mode=0444
 file path=opt/os-tests/tests/libtopo/digraph-test-in-badnum.xml mode=0444
 file path=opt/os-tests/tests/libtopo/digraph-test-in-badscheme.xml mode=0444
 file path=opt/os-tests/tests/libtopo/digraph-test-in.xml mode=0444
+file path=opt/os-tests/tests/lwp_mutex_wakeup.32 mode=0555
+file path=opt/os-tests/tests/lwp_mutex_wakeup.64 mode=0555
 dir  path=opt/os-tests/tests/mac
 dir  path=opt/os-tests/tests/mac/data
 file path=opt/os-tests/tests/mac/data/ipv4_bad_proto.snoop mode=0444

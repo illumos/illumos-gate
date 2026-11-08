@@ -23,6 +23,7 @@
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2015 Joyent, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
@@ -373,7 +374,7 @@ lwpchan_destroy_cache(int exec)
  */
 static uint_t
 lwpchan_cache_mapping(caddr_t addr, int type, int pool, lwpchan_t *lwpchan,
-	lwpchan_hashbucket_t *hashbucket)
+    lwpchan_hashbucket_t *hashbucket)
 {
 	lwpchan_entry_t *ent;
 	uint_t count = 1;
@@ -405,7 +406,7 @@ lwpchan_cache_mapping(caddr_t addr, int type, int pool, lwpchan_t *lwpchan,
  */
 static int
 lwpchan_get_mapping(struct as *as, caddr_t addr, caddr_t uaddr,
-	int type, lwpchan_t *lwpchan, int pool)
+    int type, lwpchan_t *lwpchan, int pool)
 {
 	proc_t *p = curproc;
 	lwpchan_data_t *lcp;
@@ -1516,12 +1517,13 @@ lwp_mutex_wakeup(lwp_mutex_t *lp, int release_all)
 		goto out;
 	}
 	/*
-	 * Force Copy-on-write if necessary and ensure that the
-	 * synchronization object resides in read/write memory.
-	 * Cause an EFAULT return now if this is not so.
+	 * Unlike lwp_mutex_unlock(), do not write mutex_type back to force
+	 * copy-on-write.  get_lwpchan() does not need that, and our caller
+	 * has already released the lock, so another thread may have acquired
+	 * and released it and freed or reused the memory.  A store here
+	 * would write a stale value into that memory.
 	 */
 	fuword8_noerr(&lp->mutex_type, (uint8_t *)&type);
-	suword8_noerr(&lp->mutex_type, type);
 	if (!get_lwpchan(curproc->p_as, (caddr_t)lp, type,
 	    &lwpchan, LWPCHAN_MPPOOL)) {
 		error = EFAULT;
@@ -1535,7 +1537,7 @@ lwp_mutex_wakeup(lwp_mutex_t *lp, int release_all)
 	 * may fail.  If it fails, do not write into the waiter bit.
 	 * The call to lwp_release() might fail due to one of three reasons:
 	 *
-	 * 	1. due to the thread which set the waiter bit not actually
+	 *	1. due to the thread which set the waiter bit not actually
 	 *	   sleeping since it got the lock on the re-try. The waiter
 	 *	   bit will then be correctly updated by that thread. This
 	 *	   window may be closed by reading the wait bit again here
@@ -3197,7 +3199,7 @@ lwp_mutex_unlock(lwp_mutex_t *lp)
 	 * may fail.  If it fails, do not write into the waiter bit.
 	 * The call to lwp_release() might fail due to one of three reasons:
 	 *
-	 * 	1. due to the thread which set the waiter bit not actually
+	 *	1. due to the thread which set the waiter bit not actually
 	 *	   sleeping since it got the lock on the re-try. The waiter
 	 *	   bit will then be correctly updated by that thread. This
 	 *	   window may be closed by reading the wait bit again here
