@@ -24,7 +24,7 @@
  */
 /*
  * Copyright 2019 Joyent, Inc.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #ifndef	_SYS_PCIE_H
@@ -619,6 +619,9 @@ extern "C" {
 #define	PCIE_EXT_CAP_ID_SIOV		0x38	/* Scalable I/O Virt. */
 #define	PCIE_EXT_CAP_ID_PL128GT		0x39	/* Physical Layer 128.0 GT/s */
 #define	PCIE_EXT_CAP_ID_CAP_DATA	0x3a	/* Captured Data */
+#define	PCIE_EXT_CAP_ID_DDLE		0x3b	/* Direct Drive Link Ext. */
+#define	PCIE_EXT_CAP_ID_ATS2		0x3c	/* ATS 2.0 */
+#define	PCIE_EXT_CAP_ID_PRI2		0x3d	/* PRI 2.0 */
 
 /*
  * PCI-Express Advanced Error Reporting Extended Capability Offsets

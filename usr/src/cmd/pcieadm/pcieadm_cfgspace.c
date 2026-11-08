@@ -5163,7 +5163,10 @@ static const pcieadm_pci_cap_t pcieadm_pcie_caps[] = {
 	{ PCIE_EXT_CAP_ID_NOP_FLIT, "nop", "NOP Flit" },
 	{ PCIE_EXT_CAP_ID_SIOV, "siov", "Scalable I/O Virtualization" },
 	{ PCIE_EXT_CAP_ID_PL128GT, "pl128g", "Physical Layer 128.0 GT/s" },
-	{ PCIE_EXT_CAP_ID_CAP_DATA, "cdata", "Captured Data" }
+	{ PCIE_EXT_CAP_ID_CAP_DATA, "cdata", "Captured Data" },
+	{ PCIE_EXT_CAP_ID_DDLE, "ddle", "Direct Drive Link Extension" },
+	{ PCIE_EXT_CAP_ID_ATS2, "ats2", "Address Translation Services 2.0" },
+	{ PCIE_EXT_CAP_ID_PRI2, "pri2", "Page Request Interface 2.0" }
 };
 
 static const pcieadm_pci_cap_t *
