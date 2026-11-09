@@ -1462,7 +1462,10 @@ vdev_raidz_combrec(const spa_t *spa, raidz_map_t *rm, const blkptr_t *bp,
 
 		orig[n - 1] = malloc(rm->rm_col[0].rc_size);
 		if (orig[n - 1] == NULL) {
-			ret = ENOMEM;
+			/*
+			 * 0 means failed reconstruction.
+			 */
+			ret = 0;
 			goto done;
 		}
 
