@@ -374,6 +374,28 @@ zap_hash(uint64_t salt, const char *name)
 	return (crc);
 }
 
+static boolean_t
+vdev_is_dead(vdev_t *vd)
+{
+	if (vd == NULL)
+		return (B_TRUE);
+
+	/*
+	 * Holes and missing devices are always considered "dead".
+	 * This simplifies the code since we don't have to check for
+	 * these types of devices in the various code paths.
+	 * Instead we rely on the fact that we skip over dead devices
+	 * before issuing I/O to them.
+	 */
+	return (vd->v_state < VDEV_STATE_DEGRADED || vd->v_cant_read);
+}
+
+static boolean_t
+vdev_readable(vdev_t *vd)
+{
+	return (!vdev_is_dead(vd) && !vd->v_cant_read);
+}
+
 typedef struct raidz_col {
 	uint64_t rc_devidx;		/* child device index for I/O */
 	uint64_t rc_offset;		/* device offset */
@@ -1589,7 +1611,7 @@ vdev_raidz_read(vdev_t *vd, const blkptr_t *bp, void *data,
 	for (c = rm->rm_cols - 1; c >= 0; c--) {
 		rc = &rm->rm_col[c];
 		cvd = vdev_child(vd, rc->rc_devidx);
-		if (cvd == NULL || cvd->v_state != VDEV_STATE_HEALTHY) {
+		if (!vdev_readable(cvd)) {
 			if (c >= rm->rm_firstdatacol)
 				rm->rm_missingdata++;
 			else

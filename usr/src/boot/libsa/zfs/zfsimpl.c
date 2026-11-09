@@ -799,7 +799,7 @@ vdev_mirror_read(vdev_t *vdev, const blkptr_t *bp, void *buf,
 
 	rc = EIO;
 	STAILQ_FOREACH(kid, &vdev->v_children, v_childlink) {
-		if (kid->v_state != VDEV_STATE_HEALTHY)
+		if (!vdev_readable(kid))
 			continue;
 		rc = kid->v_read(kid, bp, buf, offset, bytes);
 		if (!rc)
@@ -823,9 +823,7 @@ vdev_replacing_read(vdev_t *vdev, const blkptr_t *bp, void *buf,
 	 * healthy, but we can't trust it has needed data, so we won't use it.
 	 */
 	kid = STAILQ_FIRST(&vdev->v_children);
-	if (kid == NULL)
-		return (EIO);
-	if (kid->v_state != VDEV_STATE_HEALTHY)
+	if (!vdev_readable(kid))
 		return (EIO);
 	return (kid->v_read(kid, bp, buf, offset, bytes));
 }
@@ -964,6 +962,7 @@ vdev_init(uint64_t guid, const nvlist_t *nvlist, vdev_t **vdevp)
 		}
 	} else if (memcmp(type, VDEV_TYPE_HOLE, len) == 0) {
 		vdev = vdev_create(guid, vdev_missing_read);
+		vdev->v_cant_read = B_TRUE;
 	} else {
 		vdev = vdev_create(guid, vdev_disk_read);
 	}

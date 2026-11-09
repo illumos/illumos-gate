@@ -1805,6 +1805,7 @@ typedef struct vdev {
 	vdev_read_t	*v_read;	/* read from vdev */
 	void		*v_priv;	/* data for read/write function */
 	boolean_t	v_islog;
+	boolean_t	v_cant_read;
 	struct spa	*v_spa;		/* link to spa */
 	/*
 	 * Values stored in the config for an indirect or removing vdev.
