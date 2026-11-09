@@ -25,8 +25,6 @@ extern "C" {
 
 #define	DFL_COPYIN_MAX_EXTS	(1024 * 1024)
 
-#define	DFL_ISSYNC(dfl) (((dfl)->dfl_flags & DF_WAIT_SYNC) ? B_TRUE : B_FALSE)
-
 /*
  * Since dkioc_free_list_t and in general DKIOCFREE use bytes to express
  * values instead of blocks, dkioc_free_info_t uses bytes as well for

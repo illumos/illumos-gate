@@ -25,6 +25,7 @@
  * Copyright 2017 Nexenta Systems, Inc.  All rights reserved.
  * Copyright 2012 DEY Storage Systems, Inc.  All rights reserved.
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #ifndef _SYS_DKIO_H
@@ -542,10 +543,17 @@ typedef struct dk_updatefw_32 {
 /*
  * ioctl to free space (e.g. SCSI UNMAP) off a disk.
  * Pass a dkioc_free_list_t containing a list of extents to be freed.
+ * DKIOCFREE returns once the free has completed, so a later write to the
+ * freed blocks cannot reach the device before it.
  */
 #define	DKIOCFREE	(DKIOC|50)
 
-#define	DF_WAIT_SYNC	0x00000001	/* Wait for full write-out of free. */
+/*
+ * DF_WAIT_SYNC asks that the free be stable before DKIOCFREE returns.  Only
+ * zvol acts on it, by committing the free to the ZIL; other providers ignore
+ * it.
+ */
+#define	DF_WAIT_SYNC	0x00000001
 typedef struct dkioc_free_list_ext_s {
 	uint64_t		dfle_start;
 	uint64_t		dfle_length;

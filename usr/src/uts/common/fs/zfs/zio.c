@@ -1739,19 +1739,30 @@ zio_taskq_dispatch(zio_t *zio, zio_taskq_type_t q, boolean_t cutinline)
 	    flags, &zio->io_tqent);
 }
 
+/*
+ * Is thread one of the pool's taskq threads for I/O type t and taskq type q?
+ */
+static boolean_t
+zio_taskq_thread_member(spa_t *spa, zio_type_t t, zio_taskq_type_t q,
+    kthread_t *thread)
+{
+	spa_taskqs_t *tqs = &spa->spa_zio_taskq[t][q];
+
+	for (uint_t i = 0; i < tqs->stqs_count; i++) {
+		if (taskq_member(tqs->stqs_taskq[i], thread))
+			return (B_TRUE);
+	}
+
+	return (B_FALSE);
+}
+
 static boolean_t
 zio_taskq_member(zio_t *zio, zio_taskq_type_t q)
 {
-	kthread_t *executor = zio->io_executor;
-	spa_t *spa = zio->io_spa;
-
 	for (zio_type_t t = 0; t < ZIO_TYPES; t++) {
-		spa_taskqs_t *tqs = &spa->spa_zio_taskq[t][q];
-		uint_t i;
-		for (i = 0; i < tqs->stqs_count; i++) {
-			if (taskq_member(tqs->stqs_taskq[i], executor))
-				return (B_TRUE);
-		}
+		if (zio_taskq_thread_member(zio->io_spa, t, q,
+		    zio->io_executor))
+			return (B_TRUE);
 	}
 
 	return (B_FALSE);
@@ -3576,6 +3587,26 @@ zio_vdev_io_start(zio_t *zio)
 
 		if ((zio = vdev_queue_io(zio)) == NULL)
 			return (NULL);
+
+		/*
+		 * A TRIM waits for the device, so it must run in the TRIM
+		 * issue taskq. vdev_queue_io() and vdev_queue_io_done() can
+		 * start a queued TRIM in another zio's issue or interrupt
+		 * thread, so dispatch it to the TRIM issue taskq. A
+		 * CONFIG_WRITER or PROBE zio is not redirected:
+		 * zio_taskq_dispatch() would send it to the NULL taskq, where
+		 * this check would fail again, and it would be redispatched
+		 * forever.
+		 */
+		if (zio->io_type == ZIO_TYPE_TRIM &&
+		    !(zio->io_flags &
+		    (ZIO_FLAG_CONFIG_WRITER | ZIO_FLAG_PROBE)) &&
+		    !zio_taskq_thread_member(zio->io_spa, ZIO_TYPE_TRIM,
+		    ZIO_TASKQ_ISSUE, curthread)) {
+			zio_vdev_io_reissue(zio);
+			zio_taskq_dispatch(zio, ZIO_TASKQ_ISSUE, B_FALSE);
+			return (NULL);
+		}
 
 		if (!vdev_accessible(vd, zio)) {
 			zio->io_error = SET_ERROR(ENXIO);

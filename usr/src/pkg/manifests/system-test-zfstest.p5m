@@ -3146,6 +3146,7 @@ file path=opt/zfs-tests/tests/functional/trim/trim.cfg mode=0444
 file path=opt/zfs-tests/tests/functional/trim/trim.kshlib mode=0444
 file path=opt/zfs-tests/tests/functional/trim/trim_config mode=0555
 file path=opt/zfs-tests/tests/functional/trim/trim_integrity mode=0555
+file path=opt/zfs-tests/tests/functional/trim/trim_ioctl_sync mode=0555
 dir  path=opt/zfs-tests/tests/functional/truncate
 file path=opt/zfs-tests/tests/functional/truncate/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/truncate/setup mode=0555

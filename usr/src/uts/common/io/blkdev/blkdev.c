@@ -26,7 +26,7 @@
  * Copyright 2020 Joyent, Inc.
  * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2022 Tintri by DDN, Inc. All rights reserved.
- * Copyright 2023 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/types.h>
@@ -1020,6 +1020,7 @@ bd_xfer_alloc(bd_t *bd, struct buf *bp, int (*func)(void *, bd_xfer_t *),
 
 	xi->i_bp = bp;
 	xi->i_func = func;
+	xi->i_flags = 0;
 	xi->i_blkno = bp->b_lblkno >> (bd->d_blkshift - DEV_BSHIFT);
 
 	if (bp->b_bcount == 0) {
@@ -2179,37 +2180,34 @@ bd_flush_write_cache(bd_t *bd, struct dk_callback *dkc)
 	return (rv);
 }
 
-static int
-bd_free_space_done(struct buf *bp)
-{
-	freerbuf(bp);
-	return (0);
-}
-
+/*
+ * Submit one free command to the device, which may carry several ranges,
+ * and wait for it to complete before dfl_iter() builds the next. Callers
+ * treat the blocks as freed once DKIOCFREE returns, so a later write to them
+ * must not reach the device first.
+ */
 static int
 bd_free_space_cb(dkioc_free_list_t *dfl, void *arg, int kmflag)
 {
 	bd_t		*bd = arg;
 	buf_t		*bp = NULL;
 	bd_xfer_impl_t	*xi = NULL;
-	boolean_t	sync = DFL_ISSYNC(dfl) ?  B_TRUE : B_FALSE;
 	int		rv = 0;
 
-	bp = getrbuf(KM_SLEEP);
+	if ((bp = getrbuf(kmflag)) == NULL)
+		return (ENOMEM);
 	bp->b_resid = 0;
 	bp->b_bcount = 0;
 	bp->b_lblkno = 0;
 
 	xi = bd_xfer_alloc(bd, bp, bd->d_ops.o_free_space, kmflag);
+	if (xi == NULL) {
+		rv = geterror(bp);
+		freerbuf(bp);
+		return (rv);
+	}
 	xi->i_dfl = dfl;
 
-	if (!sync) {
-		bp->b_iodone = bd_free_space_done;
-		bd_submit(bd, xi);
-		return (0);
-	}
-
-	xi->i_flags |= BD_XFER_POLL;
 	bd_submit(bd, xi);
 
 	(void) biowait(bp);
