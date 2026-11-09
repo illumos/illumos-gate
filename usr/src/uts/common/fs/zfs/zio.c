@@ -1099,7 +1099,6 @@ zio_free_sync(zio_t *pio, spa_t *spa, uint64_t txg, const blkptr_t *bp,
 
 	metaslab_check_free(spa, bp);
 	arc_freed(spa, bp);
-	dsl_scan_freed(spa, bp);
 
 	/*
 	 * GANG and DEDUP blocks can induce a read (for the gang block header,
@@ -3332,6 +3331,11 @@ zio_dva_allocate(zio_t *zio)
 static zio_t *
 zio_dva_free(zio_t *zio)
 {
+	/*
+	 * A dedup block may still have other references, so its queued
+	 * scan I/O is dropped only once its space is freed here.
+	 */
+	dsl_scan_freed(zio->io_spa, zio->io_bp);
 	metaslab_free(zio->io_spa, zio->io_bp, zio->io_txg, B_FALSE);
 
 	return (zio);

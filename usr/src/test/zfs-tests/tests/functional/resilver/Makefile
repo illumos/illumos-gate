@@ -18,6 +18,7 @@ include $(SRC)/Makefile.master
 PROG = sysevent
 
 SCRIPTS = cleanup \
+	resilver_dedup_free \
 	resilver_restart_001 \
 	resilver_restart_002 \
 	setup

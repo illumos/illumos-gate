@@ -245,7 +245,8 @@ tests = ['zfs_reservation_001_pos', 'zfs_reservation_002_pos']
 tags = ['functional', 'cli_root', 'zfs_reservation']
 
 [tests/functional/resilver]
-tests = ['resilver_restart_001', 'resilver_restart_002']
+tests = ['resilver_dedup_free', 'resilver_restart_001',
+    'resilver_restart_002']
 tags = ['functional', 'resilver']
 
 [tests/functional/cli_root/zfs_rollback]

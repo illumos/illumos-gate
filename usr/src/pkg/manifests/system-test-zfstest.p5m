@@ -2978,6 +2978,7 @@ file path=opt/zfs-tests/tests/functional/reservation/setup mode=0555
 dir  path=opt/zfs-tests/tests/functional/resilver
 file path=opt/zfs-tests/tests/functional/resilver/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/resilver.cfg mode=0444
+file path=opt/zfs-tests/tests/functional/resilver/resilver_dedup_free mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/resilver_restart_001 mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/resilver_restart_002 mode=0555
 file path=opt/zfs-tests/tests/functional/resilver/setup mode=0555
