@@ -1766,14 +1766,14 @@ reconstruct:
 		ASSERT(cvd != NULL);
 		rc->rc_error = cvd->v_read(cvd, NULL,
 		    rc->rc_data, rc->rc_offset, rc->rc_size);
-		if (rc->rc_error == 0)
-			n++;
+		n++;
 		rc->rc_tried = 1;
 		rc->rc_skipped = 0;
 	}
 	/*
 	 * If we managed to read anything more, retry the
-	 * reconstruction.
+	 * reconstruction. This must happen even if all of those reads
+	 * failed, so the error counts include the new failures.
 	 */
 	if (n > 0)
 		goto reconstruct;
