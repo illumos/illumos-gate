@@ -1589,7 +1589,8 @@ vdev_raidz_read(vdev_t *vd, const blkptr_t *bp, void *data,
 	for (c = rm->rm_cols - 1; c >= 0; c--) {
 		rc = &rm->rm_col[c];
 		cvd = vdev_child(vd, rc->rc_devidx);
-		if (cvd == NULL || cvd->v_state != VDEV_STATE_HEALTHY) {
+		if (cvd == NULL || (cvd->v_state != VDEV_STATE_HEALTHY &&
+		    cvd->v_state != VDEV_STATE_DEGRADED)) {
 			if (c >= rm->rm_firstdatacol)
 				rm->rm_missingdata++;
 			else
