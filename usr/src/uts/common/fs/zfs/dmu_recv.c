@@ -754,6 +754,15 @@ dmu_recv_begin(char *tofs, char *tosnap, dmu_replay_record_t *drr_begin,
 		return (SET_ERROR(EINVAL));
 	}
 
+	/*
+	 * The BEGIN record comes from userland, and drr_toname is not
+	 * guaranteed to be NUL-terminated.  Terminate it before it is used
+	 * as a string.  The checksum above already covers the record as it
+	 * was sent.
+	 */
+	drc->drc_drrb->drr_toname[sizeof (drc->drc_drrb->drr_toname) - 1] =
+	    '\0';
+
 	if (drc->drc_drrb->drr_flags & DRR_FLAG_SPILL_BLOCK)
 		drc->drc_spill = B_TRUE;
 

@@ -18,7 +18,7 @@ include $(SRC)/Makefile.master
 ROOTOPTPKG = $(ROOT)/opt/zfs-tests
 TESTDIR = $(ROOTOPTPKG)/tests/functional/libzfs
 PROG = many_fds
-SCRIPTS = setup libzfs_input cleanup
+SCRIPTS = setup libzfs_input libzfs_unterminated_strings cleanup
 
 include $(SRC)/cmd/Makefile.cmd
 include $(SRC)/test/Makefile.com
