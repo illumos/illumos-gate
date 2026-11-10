@@ -21,7 +21,7 @@
  */
 
 /*
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #ifndef __CXGBE_ADAPTER_H
@@ -54,6 +54,9 @@ typedef enum t4_iq_esize {
 #define	FW_IQ_QSIZE	256
 /* At least 64 bytes mandated by the firmware spec */
 #define	FW_IQ_ESIZE	T4_IQ_ESIZE_64B
+
+#define	T4_TX_IQ_QSIZE	1024
+#define	T4_TX_IQ_ESIZE	T4_IQ_ESIZE_64B
 
 #define	T4_RX_DEF_QSIZE	1024
 /* At least 64 so CPL_RX_PKT will fit */
@@ -110,12 +113,6 @@ CTASSERT(TX_WR_MAX_CREDITS == 8);
 #define	UDBS_DB_OFFSET	8	/* offset of the 4B doorbell in a segment */
 #define	UDBS_WR_OFFSET	64	/* offset of the work request in a segment */
 
-/*
- * A sentinel to mark when the interrupts for an IQ are being forwarded from
- * another IQ which is receiving the actual interrupt.
- */
-#define	INTR_FORWARDED	UINT_MAX
-
 struct fl_desc {
 	uint64_t dptr[FL_BUF_PTR_PER_HC];
 };
@@ -140,11 +137,10 @@ struct tx_sdesc {
 typedef enum t4_iq_flags {
 	IQ_ALLOC_HOST	= (1 << 0),	/* host-side resources allocated */
 	IQ_ALLOC_DEV	= (1 << 1),	/* device-side resource allocated */
-	IQ_INTR		= (1 << 2),	/* iq takes direct interrupt */
 
 	/* Runtime state flags: */
-	IQ_ENABLED	= (1 << 3),
-	IQ_POLLING	= (1 << 4),
+	IQ_ENABLED	= (1 << 2), /* IQ is enabled to receive data */
+	IQ_POLLING	= (1 << 3), /* IQ is in polling mode */
 } t4_iq_flags_t;
 
 struct rxbuf_cache_params {
@@ -162,8 +158,6 @@ struct sge_iq_stats {
 /*
  * These values are designed to match up with what is posted to GTS registers
  * when processing an ingress queue.
- *
- * See: t4_iq_update_intr_cfg() and t4_iq_gts_update().
  */
 typedef enum t4_gts_config {
 	TGC_SE_INTR_ARM		= 1,
@@ -176,55 +170,12 @@ typedef enum t4_gts_config {
 	TGC_START_COUNTER	= (6 << 1),
 } t4_gts_config_t;
 
-/*
- * Event IQs are used for firmware events, Tx EGR updates, and IQ forwarded
- * interrupts.
- *
- * Ethernet Rx IQs are used for receiving incoming packets.
- */
-typedef enum t4_iq_type {
-	TIQT_UNINIT,
-	TIQT_EVENT,
-	TIQT_ETH_RX,
-} t4_iq_type_t;
-
 /* Ingress Queue: T4 is producer, driver is consumer. */
 typedef struct t4_sge_iq {
 	kmutex_t tsi_lock;
 
-	t4_iq_type_t tsi_iqtype; /* Write Once */
 	t4_iq_flags_t tsi_flags; /* tsi_lock */
-
-	/*
-	 * This field is non-NULL only for Rx queues. It points to the event
-	 * queue which receives interrupts on its behalf. The event queue
-	 * processes these "forwarded interrupts" in t4_process_event_iq() and
-	 * calls into t4_process_rx_iq() for each Rx queue with an interrupt
-	 * notification message.
-	 */
-	struct t4_sge_iq *tsi_intr_evtq; /* Write Once */
-	/*
-	 * This field is only used by the event queues.
-	 *
-	 * As the event queue processes forwarded interrupt notification
-	 * messages it adds the destination rx queue receving the notification
-	 * to this list. After the event queue finishes processing its own
-	 * messages, it then uses this list to process the rx queues which have
-	 * pending notifications.
-	 */
-	list_node_t tsi_intr_fwd_node; /* tsi_lock */
-	/*
-	 * This field is used by both event queues and rx queues.
-	 *
-	 * For event queues this field holds the interrupt vector assigned to
-	 * this queue.
-	 *
-	 * For rx queues it holds the sentinel value INTR_FORWARDED to indicate
-	 * it has its interrupts forwarded by the event queue. In the current
-	 * iteration of this driver all rx queues will always have their
-	 * interrupts forwarded.
-	 */
-	uint_t tsi_intr_idx;	/* Write Once */
+	uint16_t tsi_cidx_update; /* tsi_lock */
 
 	ddi_dma_handle_t tsi_desc_dhdl; /* Write Once */
 	ddi_acc_handle_t tsi_desc_ahdl; /* Write Once */
@@ -247,11 +198,13 @@ typedef struct t4_sge_iq {
 	uint16_t tsi_cap;	/* Write Once */
 	/* consumer index */
 	uint16_t tsi_cidx;	/* tsi_lock */
-	/* generation bit */
-	uint8_t tsi_gen;	/* tsi_lock */
 
 	/* GTS config to re-arm queue notification */
 	t4_gts_config_t tsi_gts_rearm; /* tsi_lock */
+
+	/* generation bit */
+	uint8_t tsi_gen;	/* tsi_lock */
+
 	/* packet count threshold index */
 	int8_t tsi_intr_pktc_idx; /* tsi_lock */
 
@@ -266,6 +219,9 @@ typedef struct t4_sge_iq {
 	struct sge_fl *tsi_fl;	/* Write Once */
 
 	struct sge_iq_stats tsi_stats; /* tsi_lock */
+
+	/* The host interrupt vector used for notification. */
+	uint_t tsi_intr_idx;	/* Write Once */
 } t4_sge_iq_t;
 
 /* Result of servicing IQ in t4_iq_service() call */
@@ -547,34 +503,33 @@ typedef enum t4_port_feat {
 
 struct port_info {
 	kmutex_t	lock;
+	struct sge_txq	*pi_txq;	/* TX queues */
+	struct sge_rxq	*pi_rxq;	/* RX queues */
+	t4_sge_iq_t	*pi_tx_comp;	/* TX completions */
+
 	dev_info_t	*dip;
 	struct adapter	*adapter;
-	uint8_t		port_id;
 
 	t4_port_flags_t	flags;
 	t4_port_feat_t	features;
 
 	mac_handle_t	mh;
 	int		mtu;
+	uint16_t	rxq_count;	/* # of RX queues */
+	uint16_t	txq_count;	/* # of TX queues */
+
 	uint8_t		hw_addr[ETHERADDRL];
 	int16_t 	xact_addr_filt; /* index of exact MAC address filter */
 
-	uint16_t	rxq_count;	/* # of RX queues */
-	uint16_t	rxq_start;	/* index of first RX queue */
-	uint16_t	txq_count;	/* # of TX queues */
-	uint16_t	txq_start;	/* index of first TX queue */
-
+	kstat_t		*ksp_config;
+	kstat_t		*ksp_info;
+	kstat_t		*ksp_fec;
+	uint8_t		port_id;
 	/*
-	 * Array of IQs for queue events, such as interrupt forward events
-	 * for Rx queue processing and completion events for Tx queues.
-	 * Only available when TIP_PER_PORT is selected. The size is based
-	 * on adapter.intr_queue_cfg.intr_per_port.
+	 * The first host interrupt vector used for Rx. Only
+	 * applicable when intr_plan=TIP_PER_PORT.
 	 */
-	t4_sge_iq_t	*intr_iqs;
-
-	kstat_t *ksp_config;
-	kstat_t *ksp_info;
-	kstat_t *ksp_fec;
+	uint16_t	pi_rx_intr_start;
 
 	/* Port attributes/data set by common code: */
 	uint16_t	viid;
@@ -621,23 +576,14 @@ struct sge_info {
 
 	t4_sge_iq_t fwq;	/* Firmware event queue */
 
-	uint_t rxq_count;	/* total RX queues (all ports and the rest) */
-	uint_t txq_count;	/* total TX queues (all ports and the rest) */
-	struct sge_txq *txq;	/* NIC TX queues */
-	struct sge_rxq *rxq;	/* NIC RX queues */
-
 	/*
 	 * Adapters uses 16-bit "context IDs" to uniquely identify queues.
 	 *
 	 * References to the queues, indexed by said context IDs are maintained
 	 * here, using the start/end values queried from the adapter.
 	 */
-	uint_t iqmap_start;	/* IQ context id map start index */
-	uint_t rxqmap_start;	/* IQ context id map start index */
 	uint_t eqmap_start;	/* EQ context id map start index */
-	uint_t iqmap_sz;	/* size of IQ context id map */
 	uint_t eqmap_sz;	/* size of EQ context id map */
-	t4_sge_iq_t **iqmap;	/* iq->cntxt_id to IQ mapping */
 	t4_sge_eq_t **eqmap;	/* eq->cntxt_id to EQ mapping */
 
 	/* Device access and DMA attributes for all the descriptor rings */
@@ -687,50 +633,59 @@ typedef enum t4_adapter_flags {
 
 /* Plan for interrupt allocation */
 typedef enum t4_intr_plan {
-	/* Everything on a single interrupt */
+	/* Everything shares a single host interrupt. */
 	TIP_SINGLE,
-	/* One for device errors, one FWQ (including forwarded intrs) */
-	TIP_ERR_QUEUES,
-	/* 1 + 1 for errors and FWQ, with rest divided evenly between ports */
-	TIP_PER_PORT,
+	/*
+	 * Device errors on dedicated host interrupt. The firmware and
+	 * data queues share a single interrupt.
+	 */
+	TIP_TX_RX_SHARED,
+	/*
+	 * Device errors on dedicated host interrupt. The firmware
+	 * queue and each port's TX completion queue share a single
+	 * host interrupt. The remaining host interrupts are divvied
+	 * up evently between the ports to be dedicated for RX queue
+	 * processing.
+	 */
+	TIP_RX_PER_PORT,
 } t4_intr_plan_t;
 
 struct t4_intrs_queues {
 	/* The DDI_INTR_TYPE_* value negotiated. */
-	int intr_type;
+	int intr_type;		/* WO */
 
 	/*
 	 * The plan for interrupt allocation, based on the interrupt type
 	 * and number of interrupts available. See the block comment in
 	 * t4_nexus.c for more information.
 	 */
-	t4_intr_plan_t intr_plan;
+	t4_intr_plan_t intr_plan; /* WO */
 
 	/*
 	 * The number of interrupts available (intr_avail) for use vs. the
 	 * number of interrupts the driver has decided to make use of
-	 * (intr_count). These values may be different depending on the
-	 * number available and the port count of the attached part.
+	 * (intr_count). These values may be different.
 	 */
-	int intr_avail;
-	int intr_count;
+	int intr_avail;		/* WO */
+	int intr_count;		/* WO */
 
 	/*
-	 * The number of interrupts per port for use with event queues.
-	 * These interrupts are used to take delivery of Tx recycling
-	 * messages and Rx packet delivery.
+	 * The number of host interrupts used for Rx notification per
+	 * port. This is only applicable when using the
+	 * TIP_RX_PER_PORT interrupt plan.
 	 */
-	uint_t intr_per_port;
+	uint_t num_rx_intrs_per_port;	/* WO */
 
 	/*
-	 * Track the number of IQs allocated for use with interrupts. We track
-	 * this to know how many IQs we have leftover for Rx queue usage.
+	 *  The first host interrupt vector used for Rx notification.
+	 *  This is only applicable when using TIP_RX_PER_PORT
+	 *  interrupt plan.
 	 */
-	uint_t num_iqs;
+	uint_t rx_intrs_start;	/* WO */
 
 	/* The maximum number of RX/TX queues per port. */
-	uint_t port_max_rxq;
-	uint_t port_max_txq;
+	uint_t port_max_rxq;	/* WO */
+	uint_t port_max_txq;	/* WO */
 };
 
 /*
@@ -773,6 +728,24 @@ struct adapter {
 	struct sge_info sge;
 
 	struct port_info *port[MAX_NPORTS];
+
+	/*
+	 * Each port gets its own Tx completion queue. When a port is
+	 * enabled a pointer to its completion queue is added to this
+	 * array; protected by adap_tx_comp_lock so that visibility
+	 * may be controlled concurrent to active traffic on another
+	 * port. That is, we only want the Tx completion interrupt to
+	 * access completion queues for port's that are enabled. The
+	 * adapter or port lock are not suitable for this task as we
+	 * end up in a deadlock where the adapter/port lock is held by
+	 * the port enabling thread which is waiting on a reply from
+	 * the device mailbox, but forward progress on the device is
+	 * impeded by the Tx completion interrupt which is asleep in
+	 * the ISR waiting for the adapter/port lock.
+	 */
+	kmutex_t adap_tx_comp_lock;
+	t4_sge_iq_t *adap_tx_comp[MAX_NPORTS];
+
 	uint8_t chan_map[NCHAN];
 	uint32_t filter_mode;
 
@@ -808,25 +781,142 @@ struct adapter {
 	list_t mbox_list;
 };
 
+#ifdef DEBUG
+
+#define	ASSERT_NOT_HELD(m, msg, ...)					\
+	if (MUTEX_HELD((m))) {						\
+		panic("%s:%d " #msg, __FILE__, __LINE__, ##__VA_ARGS__); \
+	}
+
+#define	ASSERT_PORT_NOT_HELD(pi)					\
+	ASSERT_NOT_HELD(&(pi)->lock, "port 0x%p lock held", pi);
+
+#define	ASSERT_RXQS_NOT_HELD(pi)					\
+	if ((pi)->pi_rxq != NULL) {					\
+		for (uint_t i = 0; i < (pi)->rxq_count; i++) {		\
+			kmutex_t *m = &(pi)->pi_rxq[i].iq.tsi_lock;	\
+			ASSERT_NOT_HELD(m, "rxq 0x%p lock held", pi->pi_rxq); \
+		}							\
+	}
+
+#define	ASSERT_RXFLS_NOT_HELD(pi)					\
+	if ((pi)->pi_rxq != NULL) {					\
+		for (uint_t i = 0; i < (pi)->rxq_count; i++) {		\
+			kmutex_t *m = &(pi)->pi_rxq[i].fl.eq.tse_lock;	\
+			ASSERT_NOT_HELD(m, "rxq 0x%p freelist lock held",\
+			    pi->pi_rxq);				\
+		}							\
+	}
+
+#define	ASSERT_TXQS_NOT_HELD(pi)					\
+	if ((pi)->pi_txq != NULL) {					\
+		for (uint_t i = 0; i < (pi)->txq_count; i++) {		\
+			kmutex_t *m = &(pi)->pi_txq[i].eq.tse_lock;	\
+			ASSERT_NOT_HELD(m, "txq 0x%p lock held", pi->pi_txq); \
+		}							\
+	}
+
+#define	ASSERT_TX_COMP_NOT_HELD(pi)					\
+	if ((pi)->pi_tx_comp != NULL) {					\
+		kmutex_t *m = &(pi)->pi_tx_comp->tsi_lock;		\
+		ASSERT_NOT_HELD(m, "port 0x%p tx comp lock held", pi);	\
+	}
+
+#endif	/* DEBUG */
+
+#ifdef DEBUG
+
+#define	ADAPTER_LOCK(sc)	do {					\
+	    DTRACE_PROBE2(lock, char *, "adapter", struct adapter *, (sc)); \
+	    for (uint_t i = 0; i < (sc)->params.nports; i++) {		\
+		struct port_info *pi_ = (sc)->port[i];			\
+		ASSERT_PORT_NOT_HELD(pi_);				\
+		ASSERT_RXQS_NOT_HELD(pi_);				\
+		ASSERT_RXFLS_NOT_HELD(pi_);				\
+		ASSERT_TXQS_NOT_HELD(pi_);				\
+		ASSERT_TX_COMP_NOT_HELD(pi_);				\
+	    }								\
+	    mutex_enter(&(sc)->lock);					\
+	    } while (0)
+
+#define	ADAPTER_UNLOCK(sc)	do {		\
+	DTRACE_PROBE2(unlock, char *, "adapter", struct adapter *, (sc)); \
+	ASSERT(MUTEX_HELD(&(sc)->lock));				\
+	for (uint_t i = 0; i < (sc)->params.nports; i++) {		\
+		struct port_info *pi_ = sc->port[i];			\
+		ASSERT_PORT_NOT_HELD(pi_);				\
+		ASSERT_RXQS_NOT_HELD(pi_);				\
+		ASSERT_RXFLS_NOT_HELD(pi_);				\
+		ASSERT_TXQS_NOT_HELD(pi_);				\
+		ASSERT_TX_COMP_NOT_HELD(pi_);				\
+	}								\
+	mutex_exit(&sc->lock);						\
+	} while (0)
+
+#else /* DEBUG */
 #define	ADAPTER_LOCK(sc)		mutex_enter(&(sc)->lock)
 #define	ADAPTER_UNLOCK(sc)		mutex_exit(&(sc)->lock)
-#define	ADAPTER_LOCK_ASSERT_OWNED(sc)	ASSERT(mutex_owned(&(sc)->lock))
-#define	ADAPTER_LOCK_ASSERT_NOTOWNED(sc) ASSERT(!mutex_owned(&(sc)->lock))
+#endif
 
+#define	ADAPTER_LOCK_ASSERT_OWNED(sc)	ASSERT(MUTEX_HELD(&(sc)->lock))
+
+#define	ADAPTER_TX_COMP_LOCK(sc)	mutex_enter(&(sc)->adap_tx_comp_lock)
+#define	ADAPTER_TX_COMP_UNLOCK(sc)	mutex_exit(&(sc)->adap_tx_comp_lock)
+
+#ifdef DEBUG
+
+#define	PORT_LOCK(pi)	do {			\
+	DTRACE_PROBE2(lock, char *, "port", struct port_info *, (pi)); \
+	ASSERT_RXQS_NOT_HELD((pi));					\
+	ASSERT_RXFLS_NOT_HELD((pi));					\
+	ASSERT_TXQS_NOT_HELD((pi));					\
+	ASSERT_TX_COMP_NOT_HELD((pi));					\
+	mutex_enter(&(pi)->lock);					\
+	} while (0)
+
+#define	PORT_UNLOCK(pi)	do {						\
+	DTRACE_PROBE2(unlock, char *, "port", struct port_info *, (pi)); \
+	ASSERT(MUTEX_HELD(&(pi)->lock));				\
+	ASSERT_RXQS_NOT_HELD((pi));					\
+	ASSERT_RXFLS_NOT_HELD((pi));					\
+	ASSERT_TXQS_NOT_HELD((pi));					\
+	ASSERT_TX_COMP_NOT_HELD((pi));					\
+	mutex_exit(&(pi)->lock);					\
+	} while (0)
+
+#else
 #define	PORT_LOCK(pi)			mutex_enter(&(pi)->lock)
 #define	PORT_UNLOCK(pi)			mutex_exit(&(pi)->lock)
-#define	PORT_LOCK_ASSERT_OWNED(pi)	ASSERT(mutex_owned(&(pi)->lock))
-#define	PORT_LOCK_ASSERT_NOTOWNED(pi)	ASSERT(!mutex_owned(&(pi)->lock))
+#endif
+
+#define	PORT_LOCK_ASSERT_OWNED(pi)	ASSERT(MUTEX_HELD(&(pi)->lock))
+
+#ifdef DEBUG
+#define	RXQ_LOCK(rxq)	do {			\
+	DTRACE_PROBE2(lock, char *, "rxq", struct sge_rxq *, (rxq));	\
+	ASSERT_TXQS_NOT_HELD((rxq)->port);				\
+	mutex_enter(&(rxq)->iq.tsi_lock);				\
+	} while (0)
+
+#define	RXQ_UNLOCK(rxq)	do {						\
+	DTRACE_PROBE2(unlock, char *, "rxq", struct sge_rxq, (rxq));	\
+	ASSERT(MUTEX_HELD(&(rxq)->iq.tsi_lock));			\
+	mutex_exit(&(rxq)->iq.tsi_lock);				\
+	} while (0)
+
+#else  /* DEBUG */
+#define	RXQ_LOCK(rxq)			mutex_enter(&(rxq)->iq.tsi_lock)
+#define	RXQ_UNLOCK(rxq)			mutex_exit(&(rxq)->iq.tsi_lock)
+#endif
 
 #define	IQ_LOCK(iq)			mutex_enter(&(iq)->tsi_lock)
 #define	IQ_UNLOCK(iq)			mutex_exit(&(iq)->tsi_lock)
-#define	IQ_LOCK_ASSERT_OWNED(iq)	ASSERT(mutex_owned(&(iq)->tsi_lock))
-#define	IQ_LOCK_ASSERT_NOTOWNED(iq)	ASSERT(!mutex_owned(&(iq)->tsi_lock))
+#define	IQ_LOCK_ASSERT_OWNED(iq)	ASSERT(MUTEX_HELD(&(iq)->tsi_lock))
 
 #define	EQ_LOCK(eq)			mutex_enter(&(eq)->tse_lock)
 #define	EQ_UNLOCK(eq)			mutex_exit(&(eq)->tse_lock)
-#define	EQ_LOCK_ASSERT_OWNED(eq)	ASSERT(mutex_owned(&(eq)->tse_lock))
-#define	EQ_LOCK_ASSERT_NOTOWNED(eq)	ASSERT(!mutex_owned(&(eq)->tse_lock))
+#define	EQ_LOCK_ASSERT_OWNED(eq)	ASSERT(MUTEX_HELD(&(eq)->tse_lock))
+#define	EQ_LOCK_ASSERT_NOTOWNED(eq)	ASSERT(!MUTEX_HELD(&(eq)->tse_lock))
 
 /* Freelist state is protected by its EQ lock */
 #define	FL_LOCK(fl)			EQ_LOCK(&(fl)->eq)
@@ -834,16 +924,32 @@ struct adapter {
 #define	FL_LOCK_ASSERT_OWNED(fl)	EQ_LOCK_ASSERT_OWNED(&(fl)->eq)
 #define	FL_LOCK_ASSERT_NOTOWNED(fl)	EQ_LOCK_ASSERT_NOTOWNED(&(fl)->eq)
 
+#ifdef DEBUG
+#define	TXQ_LOCK(txq)	do {						\
+	DTRACE_PROBE2(lock, char *, "txq", struct sge_txq *, (txq));	\
+	ASSERT_RXQS_NOT_HELD((txq)->port);				\
+	ASSERT_RXFLS_NOT_HELD((txq)->port);				\
+	mutex_enter(&(txq)->eq.tse_lock);				\
+	} while (0)
+
+#define	TXQ_UNLOCK(txq)	do {			\
+	DTRACE_PROBE2(unlock, char *, "txq", struct sge_txq *, (txq));	\
+	ASSERT(MUTEX_HELD(&(txq)->eq.tse_lock));			\
+	mutex_exit(&(txq)->eq.tse_lock);				\
+	} while (0)
+
+#else  /* DEBUG */
 #define	TXQ_LOCK(txq)			EQ_LOCK(&(txq)->eq)
 #define	TXQ_UNLOCK(txq)			EQ_UNLOCK(&(txq)->eq)
+#endif
+
 #define	TXQ_LOCK_ASSERT_OWNED(txq)	EQ_LOCK_ASSERT_OWNED(&(txq)->eq)
-#define	TXQ_LOCK_ASSERT_NOTOWNED(txq)	EQ_LOCK_ASSERT_NOTOWNED(&(txq)->eq)
 
 #define	for_each_txq(pi, iter, txq) \
-	txq = &pi->adapter->sge.txq[pi->txq_start]; \
+	txq = pi->pi_txq; \
 	for (iter = 0; iter < pi->txq_count; ++iter, ++txq)
 #define	for_each_rxq(pi, iter, rxq) \
-	rxq = &pi->adapter->sge.rxq[pi->rxq_start]; \
+	rxq = pi->pi_rxq; \
 	for (iter = 0; iter < pi->rxq_count; ++iter, ++rxq)
 
 static inline struct port_info *
@@ -875,7 +981,9 @@ t4_cver_ge(const adapter_t *adap, uint8_t ver)
 }
 
 /* t4_nexus.c */
+void t4_rebuild_rx_intr_groups(struct adapter *);
 int t4_port_full_init(struct port_info *);
+void t4_port_full_uninit(struct port_info *);
 
 uint32_t t4_read_reg(struct adapter *, uint32_t);
 void t4_write_reg(struct adapter *, uint32_t, uint32_t);
@@ -892,19 +1000,21 @@ void t4_debug_fini(void);
 
 /* t4_sge.c */
 void t4_sge_init(struct adapter *);
-int t4_alloc_evt_iqs(struct adapter *);
-void t4_free_evt_iqs(struct adapter *);
+int t4_alloc_fw_iq(struct adapter *);
+void t4_free_fw_iq(struct adapter *);
 void t4_port_kstats_init(struct port_info *);
 void t4_port_kstats_fini(struct port_info *);
 int t4_port_queues_init(struct port_info *);
 void t4_port_queues_fini(struct port_info *);
 void t4_port_queues_enable(struct port_info *pi);
 void t4_port_queues_disable(struct port_info *pi);
-uint_t t4_intr_all(caddr_t, caddr_t);
+uint_t t4_intr_single(caddr_t, caddr_t);
 uint_t t4_intr_err(caddr_t, caddr_t);
-uint_t t4_intr_fwq(caddr_t, caddr_t);
-uint_t t4_intr_port_queue(caddr_t, caddr_t);
-void t4_iq_gts_update(t4_sge_iq_t *, t4_gts_config_t, uint16_t);
+uint_t t4_intr_shared(caddr_t, caddr_t);
+uint_t t4_intr_fwq_and_txq(caddr_t, caddr_t);
+uint_t t4_intr_err(caddr_t, caddr_t);
+uint_t t4_intr_rxq(caddr_t, caddr_t);
+void t4_iq_gts_incr_and_arm(t4_sge_iq_t *, uint16_t);
 void t4_iq_update_intr_cfg(t4_sge_iq_t *, uint8_t, int8_t);
 void t4_eq_update_dbq_timer(t4_sge_eq_t *, struct port_info *);
 
@@ -912,6 +1022,7 @@ mblk_t *t4_eth_tx(void *, mblk_t *);
 t4_iq_result_t t4_process_rx_iq(t4_sge_iq_t *, uint_t, struct t4_poll_req *);
 
 /* t4_mac.c */
+int t4_port_disable(struct port_info *pi);
 void t4_os_link_changed(struct adapter *sc, int idx, int link_stat);
 void t4_mac_tx_update(struct port_info *pi, struct sge_txq *txq);
 int t4_addmac(void *arg, const uint8_t *ucaddr);

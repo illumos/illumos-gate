@@ -21,7 +21,7 @@
  */
 
 /*
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/ddi.h>
@@ -119,6 +119,61 @@
  *
  *    Work Requests are commands and data descriptors use to send Tx packets.
  *
+ * Adapters, Ports, and Queues
+ * ---------------------------
+ *
+ * Each network device gets its own instance 'struct adapter' hanging off of
+ * the 't4nex' device. The nexus device has one child 'cxgbe' device per port,
+ * described by 'struct port_info'. An adapter may have 1, 2, or 4 ports. All
+ * device resources, such as queues and interrupts, are visible to the
+ * adapter/nexus device. Other network devices supply a PCI PF for each port,
+ * resulting in multiple attached instances of the driver for each PCI PF/port.
+ * The T4 device also provides multiple PCI PFs, but each PF represents a
+ * different purpose or way to use the device, and these different PFs are
+ * exposed under different PCI Device IDs. This driver attaches to the
+ * "UnifiedPF" PCI PF for which there is only one per physical T4 device. This
+ * "UnifiedPF" provides access to all the ports on the device, and the t4nex
+ * creates a cxgbe child instance for each one.
+ *
+ * Each port gets its own Virtual Interface (VI) along with dedicated Rx
+ * queues, Tx queues, and a single Tx completion queue.
+ *
+ * A Tx queue (struct sge_txq) consists of an Ethernet EQ paired with a ring of
+ * software descriptors (struct tx_sdesc). The EQ is used to sent Tx Work
+ * Requests to the device, and the tx_sdesc tracks EQ credits used, mblks, and
+ * DMA handles.
+ *
+ * A Tx completion queue (t4_sge_iq_t) is a plain IQ whose sole purpose is to
+ * receive CPL_SGE_EGR_UPDATE messages. Each Tx EQ for a given port is assigned
+ * to send its completion events to the per-port completion queue (pi_tx_comp).
+ *
+ * A Rx queue (struct sge_rxq) consist of an IQ paired with an FL (a type of
+ * EQ). The driver posts new data buffers to the FL, and the device writes
+ * entries to the IQ as new data arrives.
+ *
+ * The mailbox, firmware queue, error interrupt, and Tx completion interrupt
+ * are shared among the ports.
+ *
+ * The number of Rx and Tx queues given to each port is determined by the nexus
+ * as part of t4_cfg_intrs_queues(). Currently each port always gets the same
+ * number of queues, and this number doesn't change once determined. The
+ * precise number of queues is determined by several factors including device
+ * state, driver configuration, port speed, and number of CPUs.
+ *
+ * The number of interrupts is also determined by t4_cfg_intrs_queues(). It
+ * also does not change once determined. Some interrupts are shared
+ * adapter-wide, while others may be dedicated to handle Rx processing for a
+ * specific port as discussed in the 'Interrupts' section.
+ *
+ * A port's queues are allocated/initialized as part of the mc_start(9E)
+ * mac callback, and they are freed as part of mc_stop(9E). The upshot is that
+ * a port doesn't consume driver/device queue resources until absolutely
+ * required. These start/stop routines are implemented by the
+ * t4_port_enable()/disable() functions.
+ *
+ * When a port is disabled there may be outstanding, bound mblks awaiting Tx
+ * completion. These are freed as part of t4_free_txq().
+ *
  * Communication
  * -------------
  *
@@ -191,17 +246,18 @@
  * units of host credits.
  *
  * There are different types of queues for different purposes, but they are all
- * variations of either an Ingress Queue (IQ) or Egress Queue (EQ). As the names
- * suggest, a queue is a unidirectional communication channel: one is the
- * producer and the other side is a consumer. The Ingress Queue provides
- * communication from T4 (producer) to driver (consumer), and the Egress Queue
- * provides communication from the driver (producer) to the T4 (consumer).
+ * variations of either an Ingress Queue (IQ) or Egress Queue (EQ). As the
+ * names suggest, a queue is a unidirectional communication channel: one side
+ * of the queue is the producer and the other side is the consumer. The Ingress
+ * Queue provides communication from T4 (producer) to driver (consumer), and
+ * the Egress Queue provides communication from the driver (producer) to the T4
+ * (consumer).
  *
  * The producer/consumer synchronize communication in units of host credits. The
  * producer tracks its next host credit to write under the producer index
  * (pidx), and the consumer tracks its next host credit to read under the
  * consumer index (cidx). These values are kept in sync through means such as
- * doorbells (DB), Go-To-Sleep updates (GTS), and interrupts carrying CPL
+ * doorbells (DB), Going-To-Sleep messages (GTS), and interrupts carrying CPL
  * message (e.g. CPL_SGE_EGR_UPDATE).
  *
  * If you read the Terminator Programmer's Guide you will find dicussion about
@@ -212,9 +268,10 @@
  * queue creation firmware commands, along with other mechanisms such as
  * registers.
  *
- * Each type of queue also has a "status page" which may optionally be updated
- * with cidx or pidx updates. For EQs this page consumes 1 or 2 credits at the
- * end of the queue. For IQs it consumes 1 entry at the end of the queue.
+ * Each type of queue also has a "status page" which is optionally written to by
+ * the device for the purpose of cidx/pidx updates. For EQs this page consumes 1
+ * or 2 credits at the end of the queue. For IQs it consumes 1 entry at the end
+ * of the queue.
  *
  * We use EQs to create Tx rings and IQs (plus FLs) to create Rx rings. We
  * create the same number of Tx and Rx queues. So if we have 32 Tx queues, we
@@ -224,6 +281,8 @@
  *
  * Egress Queues (EQ)
  * ------------------
+ *
+ * See t4_sge_eq_t.
  *
  * Egress Queues (EQ) provide communication from driver to T4. The driver writes
  * (produces) descriptors to the queue using one or more host credits. It
@@ -250,12 +309,14 @@
  * Ingress Queues (IQ)
  * -------------------
  *
+ * See t4_sge_iq_t.
+ *
  * Ingress Queues (IQ) provide communication from T4 to driver. The T4 produces
  * queue entries for the dirver to consume. Unlike EQs, data passed in IQs is
  * always done as fixed-size entries. That is, each entry in the IQ takes up
  * exactly one credit, and that credit size is determined at creation time. So
  * in that sense you could think of a IQ entry as a descriptor. However, these
- * entries contain different types of data of variable lengths (within in the
+ * entries contain different types of data of variable lengths (within the
  * bounds of the entry/credit size). There are four possible entry sizes, and
  * the entry size dictates the possible messages an IQ can hold. The possibles
  * sizes are 2 flits (16 bytes), 4 flits (32 bytes), 8 flits (64 bytes), and 16
@@ -273,7 +334,7 @@
  * produces pointers to DMA data buffers and the associated IQ consumes them as
  * data is received by the device. A freelist is always associated with an IQ; a
  * freelist is never used on its own. An IQ, however, may have no FL associated
- * with it; such is the case for event IQs and interrupt forwarding IQs. An Rx
+ * with it; such is the case for the firmware IQ and Tx completion IQs. An Rx
  * IQ must have one or two FLs associated with it used to store the incoming
  * packet headers and payload. The use of two FLs is for when "header splitting"
  * is enabled: where the headers are placed in one buffer and the payload is
@@ -329,7 +390,7 @@
  * Doorbells, GTS messages, and Interrupts
  * ---------------------------------------
  *
- * The driver and T4 need some way to communicate udpates to the pidx/cidx
+ * The driver and T4 need some way to communicate updates to the pidx/cidx
  * values of their queues. To achieve this goal, the driver uses a combination
  * of doorbells, GTS messages, status pages, and interrupts.
  *
@@ -360,9 +421,10 @@
  * EQ Status Updates
  * -----------------
  *
- * This section covers how EQ status updates work. While an FL is technically an
- * EQ it makes no use of these mechanisms because the use of FL buffers (cidx)
- * is tracked implicitly as CPL Rx messages arrive on the associated IQ.
+ * This section covers how EQ status updates work. While an FL is technically
+ * an EQ it makes no use of these mechanisms because the consumption of FL
+ * buffers (cidx) is tracked implicitly as CPL Rx messages arrive on the
+ * associated IQ.
  *
  * The driver can track the EQ cidx either by reading the EQ status page or by
  * asking for a notification via an IQ. This is delivered by way of a
@@ -379,7 +441,7 @@
  *    the T4 to generate a cidx update anytime cidx==pidx; i.e., when the T4 has
  *    consumed all outstanding credits. This happens regardless if the cidx
  *    flush threshold has been reached or not (thus the "override"). This is
- *    useful for dealing with cases of intermitten transmission where the
+ *    useful for dealing with cases of intermittent transmission where the
  *    threshold may not be reached in a timely manner.
  *
  * 3. The DBQ Timer (see TAF_DBQ_TIMER) provides for sending a cidx notification
@@ -395,36 +457,116 @@
  *    the driver to request either a status page update, EGR update, or both as
  *    part of sending the packet.
  *
- * This driver utilizes both the status page and CPL udpates as well as all the
- * methods listed above to generate these updates.
+ * We utilize both the status page and CPL updates as well as all the methods
+ * listed above to generate these updates. Each port has a dedicated IQ which is
+ * shared amongst its Tx EQs.
  *
  * GTS Messages
  * ------------
  *
- * The driver sends a GTS (Go To Sleep) message to the T4 to update the SGE
- * about a specific IQ. The message conveys four pieces of information.
+ * There are several different ways GTS messages can be used depending on IQ
+ * context and overall device configuration. This focuses purely on how this
+ * driver uses them.
  *
- * 1. The Ingress Queue the update is for.
+ * The driver writes GTS (Going To Sleep) messages for two main effects:
  *
- * 2. The current cidx of the driver.
+ * 1. To update the device's CIDX value.
  *
- * 3. The new timer value for pidx update scheduling (see IQ context
- *    'Update_Scheduling' field).
+ * 2. To clear the interrupt bit (IQ.InterruptSent=1), reseting both the
+ *    interrupt timer and interrupt counter (IQ.RxIntCounter).
  *
- * 4. Either a) arming the "Solicited Event" Interrupt or b) setting the new
- *    value for the IQ context 'Update_Scheduling' field. Which one depends on
- *    the IQ context 'GTS_Mode' value.
+ * A GTS message is a 32-bit value with the following breakdown:
  *
- * We currently always set 'GTS_Mode=1' which indicates that the GTS 'SEIntArm'
- * value (number 4 above) is used to dictate the new value for the
- * 'Update_Scheduling' field.
+ * Bits		Field
+ * -----	----------------
+ * 31:16	Ingress Queue ID
  *
- * As the driver processes outstanding IQ credits it uses GTS messages to notify
- * the driver of how many credits it has consumed and optionally re-arm the
- * timer and packet counter notifications.
+ *	The IQ this GTS message is destined for.
+ *
+ * 15:13	Timer Register
+ *
+ *	Value	Description
+ *	-----	-----------
+ *	0-5	An index into the timer registers (SGE_TIMER_VALUE) to select
+ *		the desired interrupt timer delay.
+ *
+ *	6	Unused by this driver. For counter-only notification schemes.
+ *
+ *	7	Sentinel value to indicate this GTS message is purely for
+ *		updating the CIDX value. The timer, Rx counter, and interrupt
+ *		state are untouched.
+ *
+ * 12		SEIntArm
+ *
+ *	The purpose of this bit depends on the value of IQ.GTSMode. We always
+ *	set GTSMode=1 to indicate that this value is meant as the new value of
+ *	IQ.UpdateScheduling. We always write a value of 1 to indicate we want
+ *	the interrupt to be triggered by either the Rx counter or timer.
+ *
+ * 11:0		CIDX Increment
+ *
+ *	The amount to increment the device's CIDX value in order to bring it in
+ *	line with the driver's current position. An increment value of 0 is
+ *	valid and is used in the case where the driver has already synchronized
+ *	its CIDX value with the device but still needs to re-arm the interrupt.
+ *
+ * The T4's IQ interrupt mechanism is a bit different from what other network
+ * devices provide. The most important difference being that the T4 uses a
+ * one-shot interrupt. After an IQ fires its interrupt (IQ.InterruptSent=1) it
+ * will not fire it again until it receives a GTS message with a 'Timer
+ * Register' value of 0-6. Other network devices work in the opposite manner:
+ * after firing an interrupt they immediately re-arm it and instead leave it to
+ * the driver to send a message indicating that it wants to disable ("blank")
+ * interrupts on a particular queue. The ability to disable interrupts on a
+ * per-queue basis, whether it be by one-shot or explicit blanking, is
+ * fundamental to the correct operation of the driver as it pertains to
+ * polling.
+ *
+ * This explains why it is phrased as a "Going To Sleep" message. After the
+ * driver has processed all it can on a particular queue it tells the device
+ * it's "going to sleep" and to awake/notify it when new data has arrived.
+ * However, the GTS message serves a second purpose of performing a pure CIDX
+ * update without the side effect of re-arming the interrupt (i.e. leaving
+ * IQ.InterruptSent=1). This is done by setting the 'Timer Register' value to 7
+ * as described above. This feature is needed to implementing polling, and
+ * doesn't really fit the "going to sleep" moniker, but it makes sense to dual
+ * purpose the GTS message given that both uses involve updating the CIDX
+ * value.
+ *
+ * These two purposes, re-arming the interrupt and polling, are handled by two
+ * separate functions in the driver to avoid any confusion (and also because
+ * their GTS message values are slightly different).
+ *
+ * t4_iq_gts_incr_and_arm()	"GTS incr-and-arm"
+ *
+ *   This is used for incrementing the CIDX value, and re-arming the
+ *   interrupt/timer (IQ.InterruptSent=0). This function is used when the
+ *   driver has finished processing all outstanding data on a particular IQ.
+ *   This applies to two cases in the driver:
+ *
+ *   1. All outstanding data is processed by the interrupt routine without
+ *      entering polling mode. This always applies to any non-Rx IQ (like the
+ *      firmware queue or Tx completion queue) since only Rx queues have the
+ *      notion of polling.
+ *
+ *   2. When exiting polling mode.
+ *
+ * t4_iq_gts_incr_only()	"GTS incr-only"
+ *
+ *   This is used purely to icrement the CIDX value without any effect on the
+ *   interrupt state. Its single use is to periodically update the device
+ *   about where the driver is in the queue so that the device may continue to
+ *   deliver new data as the polling thread is processing what's already there.
+ *   Without this periodic update we would never poll more than one ring's
+ *   worth of data; with this update we can potentially stay in polling mode
+ *   indefinitely as long as there is data to process.
  *
  * The GTS messages, like the EQ Doorbells, have both kernel and user space
  * registers. We currently only make use of the kernel space register.
+ *
+ * See the SGE_PF_GTS section of the T6 Register Set book as well as the
+ * 'Ingress Context' table and 'Update Modes' section of the T6 Programmer's
+ * Guide.
  *
  * Ingress Queue Generation Bit
  * ----------------------------
@@ -432,10 +574,43 @@
  * Ingress Queues have an alternative method for pidx updates beyond the status
  * page update or an explicit CPL message like is done for Ethernet EQs. They
  * also provide a generation bit as part of each queue entry (credit) which can
- * be used by the driver, after it has received an interrupt indicating new data
- * is available, to determine which entries are newly produced by the device.
- * This method allows you to eschew IQ status page updates altogether, and that
- * is how we use IQs both for our firmware queue as well as our Rx data queues.
+ * be used by the driver to determine which entries are newly produced by the
+ * device. This method allows you to eschew IQ status page updates altogether;
+ * however, we also request status page updates as it may provide useful
+ * information during debugging.
+ *
+ * IQ Overflow Bit
+ * ---------------
+ *
+ * In the IQ processing functions you'll find a check for the overflow bit
+ * (F_RSPD_QOVFL). This flag indicates that the device has overwritten an entry
+ * before the driver had a chance to read it, i.e. the driver is not moving
+ * fast enough to keep up with the device and so the device wraps around the
+ * ring and starts overwriting old, unread entries. We set all IQs to
+ * QueueEntryOverride=0, so this should be impossible according to the
+ * documentation for the QueueOverflow bit in the 'SGE Ingress Queue Entry
+ * Format' table of the T6 Programmer's Guide:
+ *
+ * > This bit indicates if this entry caused the queue to overflow (when PIDX
+ * > become equal to CIDX again). The SGE will prevent this by back-pressuring
+ * > data when ingress context field Queue_Entry_Override==0.
+ *
+ * However, the 'Queue_Entry_Override' section of the 'Ingress Context' table
+ * is little murky on the subject:
+ *
+ * > 0: Do not allow queue entry overwrite. Limit packet flow using chip flow
+ * > control. This can only be used in situations where the host knows when
+ * > packets will be incoming and can read existing data before it is
+ * > overwritten. Using this mode eliminates the need for independent CIDX
+ * > updates, although the correct CIDX increment value must still be placed in
+ * > GTS message when interrupt timers are used. In this mode, when the PIDX
+ * > does move past the current known CIDX the data will still be written, but
+ * > the QueueOverflow bit in the Queue Entry will be set to indicate that.
+ *
+ * That paragraph sounds a bit contradictory and downright confusing compared
+ * to the previous. So, for now, we make the prudent decision to check for
+ * overflow condition and take the only action we can in that case: track it
+ * under the 'sis_overflow' stat.
  *
  * Freelist Updates
  * ----------------
@@ -452,72 +627,299 @@
  * ----------
  *
  * The T4 provides interrupt capability for support of asynchrnous
- * notifications. The primary uses of interrupts consist of the following.
+ * notifications. The driver uses interrupts for four purposes:
  *
- * 1. Notification of new IQ entries (credits) available for consumption by the
- *    driver. That is, the T4 notifies the host that of its latest IQ pidx value
- *    indicating that there are new credits for host consumption.
+ * 1. Notification of device error events. This is the only type of interrupt
+ *    event that isn't driven by an IQ, but instead error information is read
+ *    from various registers via the t4_slow_intr_handler(). All other types of
+ *    interrupts are driven by an IQ.
  *
- * 2. Notification of new EQ credits available for production by the driver.
- *    That is, the T4 notifies the host of its latest EQ cidx value indicating
- *    that there are new credits avilable for host production.
+ * 2. Notification of firmware events, delivered via the adapter-wide firmware
+ *    queue (a single IQ).
  *
- * 3. Notification of firmware events (also referred to as the "firmware queue"
- *    or "asynchronous event queue").
+ * 3. Notification of new incoming (Rx) packets. Each Rx queue has its own
+ *    dedicated IQ.
  *
- * This driver employs three different strategies for assigning interrupts
- * depending on the type and number of interrupts available. These strategies
+ * 4. Notification of egress (Tx) packet completion in the form of EGR messages
+ *    sent to the IQ associated with the Tx EQ. Each port has a single Tx
+ *    completion IQ shared by all of its Tx EQs (pi_tx_comp). The Tx EQ
+ *    dictates how often the EGR messages/status updates are written, the
+ *    associated IQ determines interrupt policy.
+ *
+ * The key concept to keep in mind is that IQs are interrupt sources (the ONLY
+ * source of interrupts with the one exception of the error event interrupt)
+ * and that there may be more IQs than there are host interrupt vectors.
+ * Multiple IQs across multiple ports may share a single host interrupt, and
+ * the driver must demultiplex. Each IQ has its own programmable interrupt
+ * policy and interrupt state controlled by several IQ context values:
+ *
+ *    UpdateScheduling: Update scheulding policy, we currently schedule updates
+ *    based on pending entry counter and optional timer.
+ *
+ *    UpdateDelivery: Update delivery policy. We currently use a policy of
+ *    "both" which updates the status page and then generates an IQ interrupt
+ *    (InterruptSent=1).
+ *
+ *    InterruptDestination: The host interrupt vector associated with the IQ
+ *
+ *    InterruptArmed: Set when the timer has expired and cidx==pidx, next entry
+ *    written causes immediate update.
+ *
+ *    InterruptSent: Set when the IQ has generated an interrupt. No further
+ *    interrupts are generated by this IQ until this bit is cleared by a GTS
+ *    incr-and-arm (A GTS message with a Timer Reg value of 0-6).
+ *
+ *    RxIntCounterThreshold: The index into SGE_INGRESS_RX_THRESHOLD that
+ *    determines the number of entries required to generate an interrupt.
+ *
+ *    PIDX: The producer index, the device's current position in the IQ.
+ *
+ *    CIDX: The consumer index, the driver's current posiition in the IQ. When
+ *    pidx==cidx there is no pending data.
+ *
+ * NOTE: See the 'Ingress Context' table in the T6 Programmer's Guide for more
+ * information on these fields. When debugging it's very useful to use the
+ * CUDBG 'dumpcontext' command to read the context state for all the queues
+ * currently allocated on the device.
+ *
+ * This driver employs three different strategies for assigning groups of IQs to
+ * host interrupts based on the number of interrupts available. These strategies
  * are listed in order of preference. The solution is chosen by
  * t4_cfg_intrs_queues() and the setup is done by t4_setup_intrs().
  *
- * TIP_PER_PORT
+ * TIP_RX_PER_PORT
  *
- *     The first strategy is used when we have enough MSI/MSI-X interrupts to
- *     dedicate one to error conditions, one for asynchronous firmware events,
- *     and at least one for Tx/Rx events on each network port on the adapter. A
- *     port may have more than one interrupt, in which case its Tx/Rx queue
- *     events are distributed across those interrupts as evenly as possible. For
- *     example, given a two-port adapter with eight interrupts, one interrupt
- *     would be consumed for error conditions, one for firmware events, and the
- *     remaning six would be divided as three interrupts per port. If each port
- *     has 32 Rx queues, then two interrupts would be responsbile for 11 queues,
- *     and the third interrupt would be responsible for 10.
+ *     This strategy is used when there are enough host interrupts to dedicate
+ *     one for error indication, one for the firmware queue and Tx completion
+ *     queues, and at least one per port. These per-port interrupts are
+ *     dedicated to Rx queue processing, where each per-port interrupt takes a
+ *     roughly equal share of the Rx queues.
  *
- *     The error interrupt vector points to the t4_intr_err() function. Errors
- *     are deliverd via registers and are handled by t4_slow_intr_handler().
+ *     The choice to share an interrupt between the firmware queue and Tx
+ *     completion queues is based on the fact that firmware events should be
+ *     rare, leaving more of the interrupts available for Rx queue
+ *     notification.
  *
- *     The asynchronous firmware event interrupt points to the t4_intr_fwq()
- *     function and the events arrive on the firmware queue (sc->sge.fwq).
+ *     error	=> t4_intr_err()
+ *     fwq, txq => t4_intr_fwq_and_txq()
+ *     rxq	=> t4_intr_rxq()
  *
- *     The per port interrupts point to t4_intr_port_queue() and each port's
- *     events land on one of the per port event queues (port->intr_iqs).
+ * TIP_TX_RX_SHARED
  *
- * TIP_ERR_QUEUES
+ *     This strategy is used when there are only two host interrupts. One is
+ *     dedicated for error indication, the other is shared by the firmware
+ *     queue, Tx completion queues, and all Rx queues across all ports.
  *
- *     The second strategy is used when we have only two interrupts. In this
- *     case one of the interrupts is dedicated to errors and the other one is
- *     shared between the firmware events and the port events (Rx/Tx
- *     notifications).
- *
- *     In this case the firmware and port events all land on the firmware queue
- *     which is processed by t4_intr_fwq().
+ *     error		=> t4_intr_err()
+ *     fwq, txq, rxq	=> t4_intr_shared()
  *
  * TIP_SINGLE
  *
- *     The last strategy is for when we have a single interrupt and everything
- *     needs to share it. In this case the interrupt lands on t4_intr_all() and
- *     all firmware and port events go to the firmware queue.
+ *     This strategy is used when there is only one host interrupt. Error
+ *     events, firmware queue, Tx completion queues, and all Rx queues across
+ *     all ports share this single interrupt.
  *
- * The per-port events queues (port->intr_iq) do not receive any network data
- * themselves. Rather, they are used for two purposes:
+ *     error, fwq, txq, rxq => t4_intr_single()
  *
- * 1. To handle CPL_SGE_EGR_UPDATE messages; used to notify the driver about the
- *    device's current cidx in a particular EQ. This is how Tx queues know when
- *    they reclaim credits used for sending packets.
+ * Interrupt Processing for non-Rx Queues
+ * --------------------------------------
  *
- * 2. To handle "forwarded interrupt" notifications; used to notify the driver
- *    that a particular receive IQ has outstanding credits to read. This is how
- *    Rx queues know when there are new packets available to read.
+ * Interrupt processing is simple for non-Rx queues which includes queues such
+ * as the firmware event queue (sge_info.fwq) and the Tx completion queues
+ * (port_info.pi_tx_comp). All processing for these queues is done in interrupt
+ * context. Anytime one or more entries is processed a GTS incr-and-arm message
+ * is sent to make sure the IQ's cidx is updated and its interrupt armed.
+ *
+ * Processing Rx Queues: Interrupt vs. Polling Mode
+ * ------------------------------------------------
+ *
+ * Processing Rx queues is a bit more complicated because they have two
+ * different modes of processing: Interrupt vs. Polling. An Rx queue cannot
+ * arrive in polling mode without having first done some work in interrupt
+ * context, yet once in polling mode that IQ should not generate any
+ * interrupts. That is, it requires a transition from interrupt to polling mode
+ * where interrupts are temporarily disabled for that queue, and then another
+ * transition back from polling mode to interrupt mode where that queue's
+ * interrupt is re-armed.
+ *
+ * Disabling the IQ interrupt is done automatically thanks to the one-shot
+ * nature of IQ interrupts. The trick is making sure not to re-arm it while in
+ * polling mode. That is the sole purpose of the GTS incr-only message
+ * (t4_iq_gts_incr_only()). However, due to some device behavior that is
+ * described more in the next section, we have to follow the NUMBER 1 RULE:
+ *
+ *	~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ *	Write a GTS incr-only message ONLY when we know that the IQ's interrupt
+ *	has fired (InterruptSent=1). Otherwise, we get ourselves in an
+ *	undesirable state where the GTS incr-and-arm message written at polling
+ *	exit (t4_ring_intr_enable()) will cause an immeidate interrupt even if
+ *	there is no data to process (CIDX==PIDX).
+ *	~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ *
+ * Unfortunately we have no appropriate way to check if InterruptSent=1 in the
+ * datapath. Instead we opt to use the RxIntCounterThreshold as a proxy. While
+ * in polling mode we eschew any GTS incr-only messages until the Rx counter
+ * threshold has been reached. This is tracked by the cumulative counter
+ * 'tsi_cidx_update'. In the code you'll see that not only is the first GTS
+ * incr-only message gated behind reaching the threshold, but all future
+ * incr-only messages after that are as well. Only the first gate is strictly
+ * necessary, after that we could perform GTS incr-only for each call to
+ * t4_process_rx_iq(). But doing so doesn't necessairly buy us anything if the
+ * Rx threshold is always a small fraction of the total queue size.
+ *
+ * Re-enabling the IQ interrupt is a simple matter of writing the GTS
+ * incr-and-arm message upon polling exit. As long as we follow the NUMBER 1
+ * RULE we know that either the IQ is in InterruptSent=1 , or it's the timer is
+ * still pending and both InterruptSent=0 and InterruptArmed=0. In either case
+ * the GTS incr-and-arm will put us back in the expected state with the IQ
+ * ready for fire another interrupt when necessary.
+ *
+ * Further Notes on Interupt Processing in cxgbe
+ * ---------------------------------------------
+ *
+ * An important goal of this driver is to support enabling more queues without
+ * requiring the use of more interrupts: to multiplex IQs to interrupts versus a
+ * strict 1:1 mapping. A previous version of this driver achieved this goal with
+ * the use of the device's interrupt forwarding feature, which performs the
+ * multiplexing in hardware. This solution generally worked, but had two
+ * problems:
+ *
+ * 1. Under certain (hard-to-hit) conditions the Rx IQs would end up in a
+ *    "stuck" state where the InterruptArmed bit was set and there were
+ *    outstanding entries (cidx != pidx), and yet the IQ did not generate an
+ *    interrupt (InterruptSent=1).
+ *
+ * 2. The driver code felt more complicated than we liked compared to other
+ *    drivers where we perform the same type of multiplexing in software.
+ *
+ * Furthermore, we were the only driver exercising this feature under production
+ * load. Other drivers for other systems preferred to allocate more interrupts,
+ * one for each IQ, only using interrupt forwarding as a fallback mechanism.
+ *
+ * The implementation of software multiplexing is simple enough: divvy up the
+ * IQs among the host interrupts, when a particular vector fires process all IQs
+ * with InterruptSent=1. But there are some problems with this approach.
+ *
+ * First, the InterruptSent state is internal to the hardware and not exposed
+ * via the IQ ring. It is accessible via a register read, but not one designed
+ * to be used as part of the data path.
+ *
+ * Second, without direct access to this state there is no foolproof way to
+ * determine if the IQ has generated an interrupt. You can use the IQ status
+ * page update to compare cidx/pidx values with current software state, but that
+ * only works for non-Rx IQs which are processed entirely in interrupt context.
+ * This method does not work for Rx queues which also have polling mode. While
+ * in polling mode the polling thread can wrap-around the IQ one or more times,
+ * ending up back at the same cidx that caused the initial interrupt. Then, the
+ * next interrupt could be generated by the same pidx value as the previous one.
+ * This results in situation where two consecutive interrupts present with the
+ * same cidx/pidx values, cannot be differentiated, and therefore the second
+ * interrupt is lost. You could augment this check by also checking the number
+ * of pending entries, but that doesn't work either because those entries are
+ * visible prior to the interrupt firing. This also means you cannot assume that
+ * pending entries implies the interrupt has fired.
+ *
+ * Without the ability to determine if the IQ's interrupt has fired or not the
+ * driver could instead perform a GTS incr-and-arm anytime one or more entries
+ * are processed on an IQ. Either the IQ interrupt fired and the GTS
+ * incr-and-arm will re-arm it, or it didn't fire and the incr-and-arm should
+ * simply reset the IQ state. This is the approach taken for non-Rx IQs because
+ * this method works as long as you process the IQ solely in interrupt context.
+ * This method doesn't work for Rx queues because of polling mode where we must
+ * allow the driver to indefinitely consume IQ entries without re-arming the
+ * IQ's interrupt, and this is done via GTS incr-only.
+ *
+ * Mixing GTS incr-only with GTS incr-and-arm opens us up to a "stuck" queue
+ * scenario; where the IQ is in InterruptSent=1, but the driver thinks it's in
+ * InterruptSent=0. In this state the IQ will buffer new entries with no
+ * notification to the driver, at which point the processing of this IQ is at
+ * the mercy of another IQ firing the shared host interrupt. How does this
+ * happen?
+ *
+ * 1. IQ A receives new data, and whether by timer expiration or interrupt
+ *    threshold, it sets InterruptSent=1 and generates a host interrupt.
+ *
+ * 2. IQ B, which shares the same host interrupt, has new data but has NOT fired
+ *    its interrupt (InterruptSent=0).
+ *
+ * 3. The ISR processes the new entries on IQ B, and mac decides to put this
+ *    ring into polling mode. The ISR notices that IQ B has transitioned into
+ *    polling mode and performs a GTS incr-only to notify the device of its
+ *    latest cidx without re-arming the interrupt.
+ *
+ * 4. IQ B, which is still in InterruptSent=0, receives the increment and now
+ *    CIDX==PIDX.
+ *
+ * 5. IQ B's timer expires entering InterruptArmed=1 mode. The next entry to
+ *    arrive will cause it to fire its interrupt.
+ *
+ * 6. The mac polling thread polls IQ B to find no new data and decides to exit
+ *    polling mode. It performs a GTS incr-and-arm of 0 to keep the CIDX as-is
+ *    but re-arm the interrupt.
+ *
+ * 7. IQ B, still in InterruptArmed=1 state, sees the update. Instead of
+ *    restarting the timer it fires the IQ's interrupt immediately even though
+ *    CIDX==PIDX.
+ *
+ * 8. The ISR processes all IQs that share IQ B's host interrupt, including IQ B
+ *    itself. But IQ B has no new data, so there is nothing to do, and therefore
+ *    no GTS update is performed.
+ *
+ * 9. We are now in a stuck state where IQ B's InterruptSent=1, but the driver
+ *    thinks it is InterruptSent=0.
+ *
+ * One could argue that (7) is a bug, but that's moot given it is the observed
+ * behavior of the device so we must account for it. One might also consider
+ * performing an unconditional GTS incr-and-arm for all IQs that share the same
+ * host vector. That is, regardless if new entries were processed or not,
+ * perform a GTS incr-and-arm. But this simply trades one problem for another
+ * due to the behavior described in step (7). Namely, you end up with a never
+ * ending interrupt storm, explained below.
+ *
+ * 1. IQ A receives new data and generates an interrupt.
+ *
+ * 2. IQ B, sharing the same host interrupt, has no new data. However, it's
+ *    timer has expired and is in InterruptArmed=1 state.
+ *
+ * 3. The ISR processes both A and B and performs a GTS incr-and-arm for both.
+ *
+ * 4. IQ A receives the update, resets its timer, and clears its InterruptSent
+ *    bit. IQ B receives the update while still in InterruptArmed=1 state and
+ *    immeidately fires its interrupt. It still has no new data (CIDX==PIDX).
+ *
+ * 5. The shared host interrupt fires and the ISR processes IQ A and B again.
+ *
+ * 6. IQ A is now in InterruptArmed=1 and CIDX==PIDX state. IQ B is in
+ *    InterruptSent=1 and CIDX==PIDX state. The ISR performs a GTS incr-and-arm
+ *    on both.
+ *
+ * 7. IQ B receives the GTS incr-and-arm, resets its timer, and clears
+ *    InterruptSent. IQ A receives the GTS incr-and-arm and immediately fires
+ *    its interrupt.
+ *
+ * 8. The shared host interrupt fires and the ISR processes IQ A and B...this
+ *    pattern repeats forever.
+ *
+ * Avoiding these scenarios is simple as long as you follow one rule: only
+ * perform a GTS incr-only if you are certain InterruptSent=1. But the last few
+ * paragraphs just made it clear that it's impossible for the driver to know
+ * for sure when that's the case, so what do we do? Well, it turns out there is
+ * one way to know for sure: hold off any GTS incr-only until the number of
+ * entries processed meets the RxIntCounterThreshold. The contract provided by
+ * the device is that an interrupt MUST be generated if the number of pending
+ * entries meets or beats the threshold. The interrupt can also fire BEFORE
+ * meeting this threshold if there are pending entries and the timer has
+ * expired. But meeting the threshold gives us a guarantee that it has fired.
+ *
+ * That leaves one final wrinkle. What about the case where we enter polling
+ * mode but never hit the threshold? The interrupt still could have fired based
+ * on timer expiration, but we don't know for sure short of also tracking
+ * elapsed time on the driver side. This is where we use the same tactic as the
+ * non-Rx IQs and perform an unconditional GTS incr-and-arm when exiting
+ * polling mode. By avoiding a GTS incr-only while below the interrupt
+ * threshold we know that the IQ cannot be in the InterruptArmed=1 state and
+ * that either its interrupt has fired or it hasn't. This is the same situation
+ * as we have for non-Rx IQs.
  */
 
 static void *t4_soft_state;
@@ -553,7 +955,6 @@ static int t4_add_child_node(struct adapter *, uint_t);
 static int t4_remove_child_node(struct adapter *, uint_t);
 static kstat_t *t4_setup_kstats(struct adapter *);
 static kstat_t *t4_setup_wc_kstats(struct adapter *);
-static void t4_port_full_uninit(struct port_info *);
 static t4_port_speed_t t4_port_speed(const struct port_info *);
 
 static int t4_temperature_read(void *, sensor_ioctl_scalar_t *);
@@ -845,7 +1246,6 @@ t4_devo_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 		pi = kmem_zalloc(sizeof (*pi), KM_SLEEP);
 		sc->port[i] = pi;
-
 		/* These must be set before t4_port_init */
 		pi->adapter = sc;
 		pi->port_id = i;
@@ -863,11 +1263,9 @@ t4_devo_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 		mutex_init(&pi->lock, NULL, MUTEX_DRIVER, NULL);
 		pi->mtu = ETHERMTU;
-
 		pi->tmr_idx = prp->ethq_tmr_idx;
 		pi->pktc_idx = prp->ethq_pktc_idx;
 		pi->dbq_timer_idx = prp->dbq_timer_idx;
-
 		pi->xact_addr_filt = -1;
 	}
 
@@ -877,14 +1275,8 @@ t4_devo_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 	const struct t4_intrs_queues *iaq = &sc->intr_queue_cfg;
 	struct sge_info *sge = &sc->sge;
-	sge->rxq =
-	    kmem_zalloc(sge->rxq_count * sizeof (struct sge_rxq), KM_SLEEP);
-	sge->txq =
-	    kmem_zalloc(sge->txq_count * sizeof (struct sge_txq), KM_SLEEP);
-	sge->iqmap =
-	    kmem_zalloc(sge->iqmap_sz * sizeof (struct sge_iq *), KM_SLEEP);
-	sge->eqmap =
-	    kmem_zalloc(sge->eqmap_sz * sizeof (struct sge_eq *), KM_SLEEP);
+	sge->eqmap = kmem_zalloc(sge->eqmap_sz * sizeof (t4_sge_eq_t *),
+	    KM_SLEEP);
 
 	sc->intr_handle =
 	    kmem_zalloc(iaq->intr_count * sizeof (ddi_intr_handle_t),
@@ -929,7 +1321,7 @@ t4_devo_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	}
 	ddi_ufm_update(sc->ufm_hdl);
 
-	if ((rc = t4_alloc_evt_iqs(sc)) != 0) {
+	if ((rc = t4_alloc_fw_iq(sc)) != 0) {
 		cxgb_printf(dip, CE_WARN, "failed to alloc FWQ: %d", rc);
 		rc = DDI_FAILURE;
 		goto done;
@@ -1018,7 +1410,8 @@ t4_devo_detach(dev_info_t *dip, ddi_detach_cmd_t cmd)
 				(void) ddi_intr_disable(sc->intr_handle[i]);
 		}
 
-		t4_free_evt_iqs(sc);
+		sc->sge.fwq.tsi_flags &= ~IQ_ENABLED;
+		t4_free_fw_iq(sc);
 
 		sc->flags &= ~TAF_INIT_DONE;
 	}
@@ -1038,12 +1431,6 @@ t4_devo_detach(dev_info_t *dip, ddi_detach_cmd_t cmd)
 		kstat_delete(sc->ksp_stat);
 
 	s = &sc->sge;
-	if (s->rxq != NULL)
-		kmem_free(s->rxq, s->rxq_count * sizeof (struct sge_rxq));
-	if (s->txq != NULL)
-		kmem_free(s->txq, s->txq_count * sizeof (struct sge_txq));
-	if (s->iqmap != NULL)
-		kmem_free(s->iqmap, s->iqmap_sz * sizeof (struct sge_iq *));
 	if (s->eqmap != NULL)
 		kmem_free(s->eqmap, s->eqmap_sz * sizeof (struct sge_eq *));
 
@@ -1079,13 +1466,9 @@ t4_devo_detach(dev_info_t *dip, ddi_detach_cmd_t cmd)
 	for_each_port(sc, i) {
 		pi = sc->port[i];
 		if (pi != NULL) {
-			if (pi->intr_iqs != NULL) {
-				kmem_free(pi->intr_iqs,
-				    sizeof (pi->intr_iqs[0]) *
-				    sc->intr_queue_cfg.intr_per_port);
-			}
 			mutex_destroy(&pi->lock);
-			kmem_free(pi, sizeof (*pi));
+			kmem_free(pi, sizeof (struct port_info));
+			sc->port[i] = NULL;
 		}
 	}
 
@@ -1848,9 +2231,7 @@ t4_init_get_params_post(struct adapter *sc)
 		return (rc);
 	}
 
-	sc->sge.iqmap_start = val[0];
 	sc->sge.eqmap_start = val[1];
-	sc->sge.iqmap_sz = (val[2] - sc->sge.iqmap_start) + 1;
 	sc->sge.eqmap_sz = (val[3] - sc->sge.eqmap_start) + 1;
 
 	/* Check if DBQ timer is available for tracking egress completions */
@@ -2193,92 +2574,126 @@ t4_cfg_intrs_queues(struct adapter *sc)
 			continue;
 		}
 
-		/*
-		 * The device error and FWQ interrupts are hard-coded to indexes
-		 * 0 and 1, respectively.  We require at least two interrupts be
-		 * available for MSI(-X) in order to cover both of those cases.
-		 */
-		if (iaq->intr_avail >= 2 ||
-		    (iaq->intr_avail == 1 && itype == DDI_INTR_TYPE_FIXED)) {
+		if (iaq->intr_avail > 0) {
 			break;
 		}
 	}
 
-	if (iaq->intr_avail == 0) {
+	if (iaq->intr_avail <= 0) {
 		cxgb_printf(sc->dip, CE_WARN, "failed to get any interrupts "
 		    "after querying all types");
 		return (rc);
 	}
 
-	ASSERT3S(iaq->intr_avail, >, 0);
 	iaq->intr_type = itype;
 	iaq->intr_count = iaq->intr_avail;
 
 	/* Permit artificial clamping of consumed interrupts. */
-	if (t4_intr_count_clamp > 1) {
+	if (t4_intr_count_clamp > 0) {
 		iaq->intr_count = MIN(iaq->intr_avail, t4_intr_count_clamp);
 	}
 
+	VERIFY3S(iaq->intr_count, >, 0);
 	const uint_t port_count = sc->params.nports;
 
-	iaq->intr_per_port = 0;
-	/* One IQ for the FWQ */
-	iaq->num_iqs = 1;
+	/*
+	 * If we have at least one interrupt we can dedicate to each port
+	 * (after accounting for the error interrupt and the firmware/tx
+	 * completion interrupt), then we select TIP_RX_PER_PORT so that each
+	 * port can have its own dedicated host interrupts for Rx queue
+	 * processing.
+	 */
+	if (iaq->intr_count >= (port_count + 2)) {
+		iaq->intr_plan = TIP_RX_PER_PORT;
+		iaq->num_rx_intrs_per_port = (iaq->intr_count - 2) / port_count;
+		iaq->rx_intrs_start = 2;
 
-	if (iaq->intr_count == 1) {
-		iaq->intr_plan = TIP_SINGLE;
-	} else if (iaq->intr_count == 2 || iaq->intr_count < (port_count + 2)) {
-		iaq->intr_plan = TIP_ERR_QUEUES;
-	} else {
+		for (uint_t i = 0; i < port_count; i++) {
+			struct port_info *pi = sc->port[i];
+
+			pi->pi_rx_intr_start = iaq->rx_intrs_start +
+			    i * iaq->num_rx_intrs_per_port;
+		}
+
+		iaq->intr_count = 2 + (port_count * iaq->num_rx_intrs_per_port);
+	} else if (iaq->intr_count > 1) {
 		/*
-		 * We know the interrupt count is at least equal to
-		 * port_count+2, and thus we should always have at least
-		 * one event interrupt per port.
+		 * We don't have enough interrupts to dedicate at
+		 * least one per port. In this case we just use two.
 		 */
-		VERIFY(iaq->intr_count >= (port_count + 2));
-		iaq->intr_plan = TIP_PER_PORT;
-		iaq->intr_per_port = (iaq->intr_count - 2) / port_count;
-		VERIFY3U(iaq->intr_per_port, >, 0);
-		iaq->num_iqs += iaq->intr_per_port * port_count;
+		iaq->intr_count = 2;
+		iaq->intr_plan = TIP_TX_RX_SHARED;
+	} else {
+		ASSERT3S(iaq->intr_count, ==, 1);
+		iaq->intr_plan = TIP_SINGLE;
 	}
 
+	ASSERT3S(iaq->intr_count, <=, iaq->intr_avail);
+
+	/*
+	 * Make sure the minimum number of IQs with interrupt support
+	 * is available for use. We need:
+	 *
+	 * - 1 IQ for the adapter-wide firmware queue
+	 * - 1 RX IQ for each port
+	 * - 1 TX IQ for each port
+	 */
+	const uint_t iq_min = 2 * port_count + 1;
 	const struct pf_resources *pfres = &sc->params.pfres;
-	if (pfres->niqflint <= 1) {
-		/* We cannot achieve much with a single IQ */
-		cxgb_printf(sc->dip, CE_WARN,
-		    "inadequate IQ resources available");
+	if (pfres->niqflint < iq_min) {
+		cxgb_printf(sc->dip, CE_WARN, "inadequate IQ resources "
+		    "available: %u < %u", pfres->niqflint, iq_min);
 		return (DDI_FAILURE);
 	}
 
-	const uint_t port_iqs = pfres->niqflint - iaq->num_iqs;
 	/*
-	 * Every RX queue needs an IQ capable of interrupts (for the receive
-	 * notifications) as well as an EQ (for posting the freelist entries to
-	 * the device.  Half of the total EQs are left for TXQs.
+	 * Make sure the minimum number of EQs is available for
+	 * use. We need:
+	 *
+	 * - 1 TX EQ for each port
+	 * - 1 RX FL EQ for each port
 	 */
-	const uint_t max_rxq = MIN(port_iqs, pfres->neq / 2);
+	const uint_t eq_min = 2 * port_count;
+	if (pfres->neq < eq_min) {
+		cxgb_printf(sc->dip, CE_WARN, "inadequate EQ resources "
+		    "available: %u < %u", pfres->nethctrl, eq_min);
+		return (DDI_FAILURE);
+	}
+
+	/*
+	 * Make sure the minimum number of ethernet capable EQs are
+	 * available: 1 TX Ethernet EQ for each port.
+	 */
+	const uint_t eth_eq_min = port_count;
+	if (pfres->nethctrl < eth_eq_min) {
+		cxgb_printf(sc->dip, CE_WARN, "inadequate Ethernet EQ "
+		    "resources available: %u < %u", pfres->nethctrl,
+		    eth_eq_min);
+		return (DDI_FAILURE);
+	}
+
+	/*
+	 * One IQ for the FWQ. One TX completion IQ for each port.
+	 */
+	const uint_t used_iqs = 1 + port_count;
+	const uint_t avail_iqs = pfres->niqflint - used_iqs;
+
+	/*
+	 * Every RX queue needs an IQ capable of interrupts (for the
+	 * receive notifications) as well as an EQ (for posting the
+	 * freelist entries to the device). Half of the total EQs are
+	 * left for TXQs.
+	 */
+	const uint_t max_rxq = MIN(avail_iqs, pfres->neq / 2);
 
 	/* Every TX queue needs an ethernet-capable EQ. */
 	const uint_t max_txq = MIN(pfres->nethctrl, pfres->neq / 2);
 
-	if ((max_rxq / port_count) == 0) {
-		cxgb_printf(sc->dip, CE_WARN,
-		    "inadequate RX queue resources available");
-		return (DDI_FAILURE);
-	} else if ((max_txq / port_count) == 0) {
-		cxgb_printf(sc->dip, CE_WARN,
-		    "inadequate TX queue resources available");
-		return (DDI_FAILURE);
-	}
-
 	/* Clamp max queue counts to number of CPUs */
 	iaq->port_max_rxq = MIN(max_rxq, ncpus);
 	iaq->port_max_txq = MIN(max_txq, ncpus);
-
-	VERIFY(iaq->intr_count > 0);
-	VERIFY(iaq->port_max_rxq != 0);
-	VERIFY(iaq->port_max_txq != 0);
-	VERIFY(iaq->num_iqs != 0);
+	VERIFY3U(iaq->port_max_rxq, !=, 0);
+	VERIFY3U(iaq->port_max_txq, !=, 0);
 
 	/*
 	 * Determine per-port queue counts based on maximum port speed.
@@ -2299,29 +2714,25 @@ t4_cfg_intrs_queues(struct adapter *sc)
 	for (uint_t i = 0; i < port_count; i++) {
 		max_speed = MAX(max_speed, t4_port_speed(sc->port[i]));
 	}
-	ASSERT(max_speed < ARRAY_SIZE(t4_queue_counts));
+
+	VERIFY3S(max_speed, <, ARRAY_SIZE(t4_queue_counts));
 	const struct t4_queue_count *qc = &t4_queue_counts[max_speed];
 
-	uint_t rxq_idx = 0, txq_idx = 0;
+	uint_t rxq_total = 0;
+	uint_t txq_total = 0;
+
 	for (uint_t i = 0; i < port_count; i++) {
 		struct port_info *pi = sc->port[i];
 
 		/* Clamp to per-port maximums */
 		pi->rxq_count = MIN(qc->tqc_rxq_count, iaq->port_max_rxq);
 		pi->txq_count = MIN(qc->tqc_txq_count, iaq->port_max_txq);
-
-		pi->rxq_start = rxq_idx;
-		pi->txq_start = txq_idx;
-		rxq_idx += pi->rxq_count;
-		txq_idx += pi->txq_count;
+		rxq_total += pi->rxq_count;
+		txq_total += pi->txq_count;
 	}
 
-	struct sge_info *sge = &sc->sge;
-	sge->rxq_count = rxq_idx;
-	sge->txq_count = txq_idx;
-
-	cxgb_printf(sc->dip, CE_NOTE, "(%u rxq, %u txq total) %d %s.",
-	    rxq_idx, txq_idx, iaq->intr_count,
+	cxgb_printf(sc->dip, CE_NOTE, "(%u rxq, %u txq total) %d %s",
+	    rxq_total, txq_total, iaq->intr_count,
 	    iaq->intr_type == DDI_INTR_TYPE_MSIX ? "MSI-X interrupts" :
 	    iaq->intr_type == DDI_INTR_TYPE_MSI ? "MSI interrupts" :
 	    "fixed interrupt");
@@ -2330,45 +2741,9 @@ t4_cfg_intrs_queues(struct adapter *sc)
 }
 
 static int
-t4_setup_port_intrs(struct adapter *sc, int *handlers)
-{
-	int rc = 0;
-	const struct t4_intrs_queues *iaq = &sc->intr_queue_cfg;
-
-	for (uint_t i = 0; i < sc->params.nports; i++) {
-		struct port_info *port = sc->port[i];
-
-		port->intr_iqs = kmem_zalloc(iaq->intr_per_port *
-		    sizeof (t4_sge_iq_t), KM_SLEEP);
-
-		for (uint_t j = 0; j < iaq->intr_per_port; j++) {
-			uint_t intr_idx = 2 + (i * iaq->intr_per_port) + j;
-			VERIFY3S(intr_idx, <, iaq->intr_count);
-			ddi_intr_handle_t ihdl = sc->intr_handle[intr_idx];
-			rc = ddi_intr_add_handler(ihdl, t4_intr_port_queue,
-			    &port->intr_iqs[j], NULL);
-			if (rc != DDI_SUCCESS) {
-				/*
-				 * Previously installed handlers are cleaned up
-				 * by the parent function.
-				 */
-				cxgb_printf(sc->dip, CE_WARN, "failed to add "
-				    "interrupt handler %u for type: %d plan: "
-				    "%d: %d", intr_idx, iaq->intr_type,
-				    iaq->intr_plan, rc);
-				return (rc);
-			}
-			*handlers += 1;
-		}
-	}
-
-	return (DDI_SUCCESS);
-}
-
-static int
 t4_setup_intrs(struct adapter *sc)
 {
-	const struct t4_intrs_queues *iaq = &sc->intr_queue_cfg;
+	struct t4_intrs_queues *iaq = &sc->intr_queue_cfg;
 	const int intr_count = iaq->intr_count;
 	const int intr_type = iaq->intr_type;
 	int allocated = 0;
@@ -2402,8 +2777,8 @@ t4_setup_intrs(struct adapter *sc)
 	switch (iaq->intr_plan) {
 	case TIP_SINGLE:
 		ASSERT3U(intr_count, ==, 1);
-		rc = ddi_intr_add_handler(sc->intr_handle[0], t4_intr_all, sc,
-		    NULL);
+		rc = ddi_intr_add_handler(sc->intr_handle[0], t4_intr_single,
+		    sc, NULL);
 		if (rc != DDI_SUCCESS) {
 			cxgb_printf(sc->dip, CE_WARN, "failed to add interrupt "
 			    "handler %u for type: %d plan: %d: %d", handlers,
@@ -2411,9 +2786,11 @@ t4_setup_intrs(struct adapter *sc)
 			goto fail;
 		}
 		handlers++;
+
+		sc->sge.fwq.tsi_intr_idx = 0;
 		break;
 
-	case TIP_ERR_QUEUES:
+	case TIP_TX_RX_SHARED:
 		VERIFY3U(intr_count, ==, 2);
 		rc = ddi_intr_add_handler(sc->intr_handle[0], t4_intr_err, sc,
 		    NULL);
@@ -2425,8 +2802,8 @@ t4_setup_intrs(struct adapter *sc)
 		}
 		handlers++;
 
-		rc = ddi_intr_add_handler(sc->intr_handle[1], t4_intr_fwq, sc,
-		    NULL);
+		rc = ddi_intr_add_handler(sc->intr_handle[1], t4_intr_shared,
+		    sc, NULL);
 		if (rc != DDI_SUCCESS) {
 			cxgb_printf(sc->dip, CE_WARN, "failed to add interrupt "
 			    "handler %u for type: %d plan: %d: %d", handlers,
@@ -2434,10 +2811,12 @@ t4_setup_intrs(struct adapter *sc)
 			goto fail;
 		}
 		handlers++;
+
+		sc->sge.fwq.tsi_intr_idx = 1;
 		break;
 
-	case TIP_PER_PORT:
-		VERIFY3U(intr_count, >=, 2 + sc->params.nports);
+	case TIP_RX_PER_PORT:
+		VERIFY3U(intr_count, >=, 3);
 		rc = ddi_intr_add_handler(sc->intr_handle[0], t4_intr_err, sc,
 		    NULL);
 		if (rc != DDI_SUCCESS) {
@@ -2448,8 +2827,8 @@ t4_setup_intrs(struct adapter *sc)
 		}
 		handlers++;
 
-		rc =  ddi_intr_add_handler(sc->intr_handle[1], t4_intr_fwq, sc,
-		    NULL);
+		rc =  ddi_intr_add_handler(sc->intr_handle[1],
+		    t4_intr_fwq_and_txq, sc, NULL);
 		if (rc != DDI_SUCCESS) {
 			cxgb_printf(sc->dip, CE_WARN, "failed to add interrupt "
 			    "handler %u for type: %d plan: %d: %d", handlers,
@@ -2458,7 +2837,33 @@ t4_setup_intrs(struct adapter *sc)
 		}
 		handlers++;
 
-		rc = t4_setup_port_intrs(sc, &handlers);
+		sc->sge.fwq.tsi_intr_idx = 1;
+		VERIFY3U(iaq->num_rx_intrs_per_port, !=, 0);
+		VERIFY3U(iaq->rx_intrs_start, !=, 0);
+
+		for (uint_t i = 0; i < sc->params.nports; i++) {
+			struct port_info *pi = sc->port[i];
+			const uint_t vidx_start = pi->pi_rx_intr_start;
+			const uint_t vidx_end =
+			    pi->pi_rx_intr_start + iaq->num_rx_intrs_per_port;
+
+			for (uint_t v = vidx_start; v < vidx_end; v++) {
+				VERIFY3U(v, <, iaq->intr_count);
+				ddi_intr_handle_t ihdl = sc->intr_handle[v];
+				rc = ddi_intr_add_handler(ihdl, t4_intr_rxq, pi,
+				    (void *)(uintptr_t)v);
+
+				if (rc != DDI_SUCCESS) {
+					cxgb_printf(sc->dip, CE_WARN,
+					    "failed to add interrupt handler "
+					    "%u for type: %d plan: %d: %d", v,
+					    iaq->intr_type, iaq->intr_plan, rc);
+					goto fail;
+				}
+
+				handlers++;
+			}
+		}
 
 		if (rc != DDI_SUCCESS) {
 			goto fail;
@@ -2893,6 +3298,7 @@ t4_port_full_init(struct port_info *pi)
 	struct sge_rxq *rxq;
 	int rc, i;
 
+	PORT_LOCK_ASSERT_OWNED(pi);
 	ASSERT((pi->flags & TPF_INIT_DONE) == 0);
 
 	/* Allocate TX/RX/FL queues for this port. */
@@ -2933,7 +3339,7 @@ done:
 /*
  * Idempotent.
  */
-static void
+void
 t4_port_full_uninit(struct port_info *pi)
 {
 	if (pi->ksp_fec != NULL) {
@@ -3324,11 +3730,23 @@ t4_cxgbe_attach(struct port_info *pi, dev_info_t *dip)
 	mac->m_margin = VLAN_TAGSZ;
 	mac->m_v12n = MAC_VIRT_LEVEL1;
 
+	pi->pi_rxq = kmem_zalloc(pi->rxq_count * sizeof (struct sge_rxq),
+	    KM_SLEEP);
+	pi->pi_txq = kmem_zalloc(pi->txq_count * sizeof (struct sge_txq),
+	    KM_SLEEP);
+	pi->pi_tx_comp = kmem_zalloc(sizeof (t4_sge_iq_t), KM_SLEEP);
+
 	mac_handle_t mh = NULL;
 	const int rc = mac_register(mac, &mh);
 	mac_free(mac);
 	kmem_free(props, prop_size);
 	if (rc != 0) {
+		kmem_free(pi->pi_rxq, pi->rxq_count * sizeof (struct sge_rxq));
+		pi->pi_rxq = NULL;
+		kmem_free(pi->pi_txq, pi->txq_count * sizeof (struct sge_txq));
+		pi->pi_txq = NULL;
+		kmem_free(pi->pi_tx_comp, sizeof (t4_sge_iq_t));
+		pi->pi_tx_comp = NULL;
 		return (DDI_FAILURE);
 	}
 
@@ -3348,11 +3766,22 @@ t4_cxgbe_attach(struct port_info *pi, dev_info_t *dip)
 int
 t4_cxgbe_detach(struct port_info *pi)
 {
-	ASSERT(pi != NULL);
-	ASSERT(pi->mh != NULL);
+	ASSERT3P(pi, !=, NULL);
+	ASSERT3P(pi->mh, !=, NULL);
+	/*
+	 * Ideally this would be the case, but t4_port_disable() is not
+	 * infallible, and mc_stop(9E) provides no concessions for failure.
+	 */
+	ASSERT3S(pi->flags & TPF_OPEN, ==, 0);
 
 	if (mac_unregister(pi->mh) == 0) {
 		pi->mh = NULL;
+		kmem_free(pi->pi_rxq, pi->rxq_count * sizeof (struct sge_rxq));
+		pi->pi_rxq = NULL;
+		kmem_free(pi->pi_txq, pi->txq_count * sizeof (struct sge_txq));
+		pi->pi_txq = NULL;
+		kmem_free(pi->pi_tx_comp, sizeof (t4_sge_iq_t));
+		pi->pi_tx_comp = NULL;
 		return (DDI_SUCCESS);
 	}
 

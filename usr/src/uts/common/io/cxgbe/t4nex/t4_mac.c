@@ -22,7 +22,7 @@
 
 /*
  * Copyright 2020 RackTop Systems, Inc.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/ddi.h>
@@ -50,7 +50,6 @@ static void t4_mc_propinfo(void *arg, const char *name, mac_prop_id_t id,
     mac_prop_info_handle_t ph);
 
 static int t4_port_enable(struct port_info *pi);
-static int t4_port_disable(struct port_info *pi);
 static void t4_propinfo_priv(struct port_info *, const char *,
     mac_prop_info_handle_t);
 static int t4_getprop_priv(struct port_info *, const char *, uint_t, void *);
@@ -847,12 +846,9 @@ static int
 t4_ring_rx_start(mac_ring_driver_t rh, uint64_t mr_gen_num)
 {
 	struct sge_rxq *rxq = (struct sge_rxq *)rh;
-	t4_sge_iq_t *iq = &rxq->iq;
-
-	IQ_LOCK(iq);
+	RXQ_LOCK(rxq);
 	rxq->ring_gen_num = mr_gen_num;
-	IQ_UNLOCK(iq);
-
+	RXQ_UNLOCK(rxq);
 	return (0);
 }
 
@@ -862,10 +858,17 @@ t4_ring_intr_enable(mac_intr_handle_t intrh)
 	struct sge_rxq *rxq = (struct sge_rxq *)intrh;
 	t4_sge_iq_t *iq = &rxq->iq;
 
-	IQ_LOCK(iq);
+	RXQ_LOCK(rxq);
+	ASSERT3S(iq->tsi_flags & IQ_POLLING, !=, 0);
+	/*
+	 * See the "Interrupts and IQ Multiplexing" section of the
+	 * theory statement in t4_nexus.c for why we perform an
+	 * unconditional update here.
+	 */
+	t4_iq_gts_incr_and_arm(iq, iq->tsi_cidx_update);
+	iq->tsi_cidx_update = 0;
 	iq->tsi_flags &= ~IQ_POLLING;
-	t4_iq_gts_update(iq, iq->tsi_gts_rearm, 0);
-	IQ_UNLOCK(iq);
+	RXQ_UNLOCK(rxq);
 
 	return (0);
 }
@@ -876,13 +879,25 @@ t4_ring_intr_disable(mac_intr_handle_t intrh)
 	struct sge_rxq *rxq = (struct sge_rxq *)intrh;
 	t4_sge_iq_t *iq = &rxq->iq;
 
-	IQ_LOCK(iq);
+	RXQ_LOCK(rxq);
+	ASSERT0(iq->tsi_flags & IQ_POLLING);
 	/*
-	 * Nothing to be done here WRT the interrupt, as it will not fire until
-	 * re-enabled through the t4_iq_gts_update() in t4_ring_intr_enable().
+	 * At this point the interrupt for this IQ may or may not have
+	 * fired; the later being the case when multiple RX queues
+	 * share a single interrupt and another IQ's interrupt fires
+	 * causing the ISR to process entries on this IQ before its
+	 * interrupt has fired.
+	 *
+	 * If the interrupt has fired, then it will not fire again
+	 * until we re-arm it with a GTS update in
+	 * t4_ring_intr_enable().
+	 *
+	 * If the interrupt has not fired but does in the future
+	 * before polling has finished, then the IQ_POLLING flag
+	 * prevents the ISR from concurrently processing this queue.
 	 */
 	iq->tsi_flags |= IQ_POLLING;
-	IQ_UNLOCK(iq);
+	RXQ_UNLOCK(rxq);
 
 	return (0);
 }
@@ -969,11 +984,11 @@ t4_fill_ring(void *arg, mac_ring_type_t rtype, const int group_index,
 
 	switch (rtype) {
 	case MAC_RING_TYPE_RX: {
-		struct sge_rxq *rxq =
-		    &pi->adapter->sge.rxq[pi->rxq_start + ring_index];
-		mac_intr_t *mintr = &infop->mri_intr;
-
+		ASSERT3P(pi->pi_rxq, !=, NULL);
 		ASSERT3S(ring_index, <, pi->rxq_count);
+
+		struct sge_rxq *rxq = &pi->pi_rxq[ring_index];
+		mac_intr_t *mintr = &infop->mri_intr;
 
 		rxq->ring_handle = rh;
 
@@ -990,10 +1005,10 @@ t4_fill_ring(void *arg, mac_ring_type_t rtype, const int group_index,
 		break;
 	}
 	case MAC_RING_TYPE_TX: {
-		struct sge_txq *txq =
-		    &pi->adapter->sge.txq[pi->txq_start + ring_index];
-
+		ASSERT3P(pi->pi_txq, !=, NULL);
 		ASSERT3S(ring_index, <, pi->txq_count);
+
+		struct sge_txq *txq = &pi->pi_txq[ring_index];
 
 		txq->ring_handle = rh;
 
@@ -1382,29 +1397,29 @@ t4_mc_setprop(void *arg, const char *name, mac_prop_id_t id, uint_t size,
 		return (rc);
 	}
 
+	ADAPTER_LOCK(sc);
+	PORT_LOCK(pi);
 	if ((pi->flags & TPF_OPEN) != 0) {
 		if (relink != 0) {
-			ADAPTER_LOCK(sc);
 			rc = -t4_link_l1cfg(sc, sc->mbox, pi->tx_chan, lc,
 			    new_caps);
-			ADAPTER_UNLOCK(sc);
 			if (rc != 0) {
 				cxgb_printf(pi->dip, CE_WARN,
 				    "%s link config failed: %d", __func__, rc);
 				PORT_UNLOCK(pi);
+				ADAPTER_UNLOCK(sc);
 				return (rc);
 			}
 		}
 
 		if (rx_mode != 0) {
-			ADAPTER_LOCK(sc);
 			rc = -t4_set_rxmode(sc, sc->mbox, pi->viid, v32, -1,
 			    -1, -1, -1, false);
-			ADAPTER_UNLOCK(sc);
 			if (rc != 0) {
 				cxgb_printf(pi->dip, CE_WARN,
 				    "set_rxmode failed: %d", rc);
 				PORT_UNLOCK(pi);
+				ADAPTER_UNLOCK(sc);
 				return (rc);
 			}
 		}
@@ -1412,6 +1427,9 @@ t4_mc_setprop(void *arg, const char *name, mac_prop_id_t id, uint_t size,
 
 	if (relink != 0)
 		lc->admin_caps = new_caps;
+
+	PORT_UNLOCK(pi);
+	ADAPTER_UNLOCK(sc);
 
 	return (0);
 }
@@ -1655,19 +1673,15 @@ t4_port_enable(struct port_info *pi)
 	ASSERT(sc->flags & TAF_INIT_DONE);
 
 	PORT_LOCK(pi);
+	ASSERT0(pi->flags);
 
-	if ((pi->flags & TPF_OPEN) != 0) {
+	rc = t4_port_full_init(pi);
+
+	if (rc != 0) {
 		PORT_UNLOCK(pi);
-		return (0);	/* already running */
+		return (rc); /* error message displayed already */
 	}
 
-	if (!(pi->flags & TPF_INIT_DONE)) {
-		rc = t4_port_full_init(pi);
-		if (rc != 0) {
-			PORT_UNLOCK(pi);
-			return (rc); /* error message displayed already */
-		}
-	}
 	t4_port_queues_enable(pi);
 
 	rc = -t4_set_rxmode(sc, sc->mbox, pi->viid, pi->mtu, 0, 0, 1, 0, false);
@@ -1709,7 +1723,7 @@ done:
 	return (rc);
 }
 
-static int
+int
 t4_port_disable(struct port_info *pi)
 {
 	struct adapter *sc = pi->adapter;
@@ -1717,10 +1731,10 @@ t4_port_disable(struct port_info *pi)
 	ADAPTER_LOCK_ASSERT_OWNED(pi->adapter);
 
 	PORT_LOCK(pi);
+
 	/*
-	 * Disable the VI so that all its data in either direction is discarded
-	 * by the MPS.  Leave everything else (queues, interrupts, etc) so any
-	 * straggling work in flight has a safe place to land.
+	 * Disable both ingress and egress traffic on the device's
+	 * Virtual Interface, dropping them at the MPS block.
 	 */
 	if (pi->flags & TPF_VI_ENABLED) {
 		const int rc =
@@ -1735,7 +1749,7 @@ t4_port_disable(struct port_info *pi)
 	}
 
 	t4_port_queues_disable(pi);
-
+	t4_port_full_uninit(pi);
 	pi->flags &= ~TPF_OPEN;
 	pi->link_cfg.link_ok = 0;
 	PORT_UNLOCK(pi);
@@ -1994,6 +2008,19 @@ t4_setprop_priv(struct port_info *pi, const char *name, const void *val)
 		break;
 	}
 	case T4PROP_RX_PKTC: {
+		/*
+		 * Do not allow disabling the packet counter threshold
+		 * for RX queues. Ensuring a packet counter threshold
+		 * exists is required for the correctness of the Rx
+		 * queue interrupt-arming logic as it allows the
+		 * driver to know for certain if the device should
+		 * have fired an interrupt based on the number of
+		 * entries it has processed.
+		 */
+		if (v <= 0) {
+			return (EINVAL);
+		}
+
 		const int8_t idx = t4_choose_holdoff_pktcnt(sc, (int)v);
 		if (idx != pi->pktc_idx) {
 			pi->pktc_idx = idx;
@@ -2015,11 +2042,9 @@ t4_setprop_priv(struct port_info *pi, const char *name, const void *val)
 			int i;
 			struct sge_txq *txq;
 			for_each_txq(pi, i, txq) {
-				t4_sge_eq_t *eq = &txq->eq;
-
-				EQ_LOCK(eq);
-				t4_eq_update_dbq_timer(eq, pi);
-				EQ_UNLOCK(eq);
+				TXQ_LOCK(txq);
+				t4_eq_update_dbq_timer(&txq->eq, pi);
+				TXQ_UNLOCK(txq);
 			}
 		}
 		PORT_UNLOCK(pi);
@@ -2063,18 +2088,16 @@ t4_setprop_priv(struct port_info *pi, const char *name, const void *val)
 	}
 
 	if (update_rx_intr_cfg) {
-		struct sge_rxq *rxq;
-		int i;
-
 		PORT_LOCK(pi);
 		if ((pi->flags & TPF_OPEN) != 0) {
-			for_each_rxq(pi, i, rxq) {
-				t4_sge_iq_t *iq = &rxq->iq;
+			int i;
+			struct sge_rxq *rxq;
 
-				IQ_LOCK(iq);
-				t4_iq_update_intr_cfg(iq, pi->tmr_idx,
+			for_each_rxq(pi, i, rxq) {
+				RXQ_LOCK(rxq);
+				t4_iq_update_intr_cfg(&rxq->iq, pi->tmr_idx,
 				    pi->pktc_idx);
-				IQ_UNLOCK(iq);
+				RXQ_UNLOCK(rxq);
 			}
 		}
 		PORT_UNLOCK(pi);

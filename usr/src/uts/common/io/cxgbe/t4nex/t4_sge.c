@@ -21,7 +21,7 @@
  */
 
 /*
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/ddi.h>
@@ -88,25 +88,24 @@ static const uint16_t t4_iq_esize_bytes[] = {
 };
 
 typedef struct t4_iq_params {
-	t4_iq_type_t	tip_iq_type;
 	uint8_t		tip_tmr_idx;
 	int8_t		tip_pktc_idx;
 	uint16_t	tip_qsize;
 	t4_iq_esize_t	tip_esize;
 	uint16_t	tip_fl_qsize;
 	int		tip_cong_chan;
-	t4_sge_iq_t	*tip_intr_evtq;
-	uint_t		tip_intr_idx;
 } t4_iq_params_t;
 
 static int t4_alloc_eq_base(struct port_info *, t4_sge_eq_t *);
-static void t4_free_iq(struct port_info *, t4_sge_iq_t *);
+static void t4_free_iq(struct adapter *, t4_sge_iq_t *);
 static int t4_alloc_rxq(struct port_info *, struct sge_rxq *, uint_t);
 static void t4_free_rxq(struct port_info *, struct sge_rxq *);
-static void t4_free_eq(struct port_info *, t4_sge_eq_t *);
+static void t4_free_eq(struct adapter *, t4_sge_eq_t *);
 static void t4_alloc_eq_post(struct port_info *, t4_sge_eq_t *);
 static int t4_alloc_txq(struct port_info *, struct sge_txq *, int);
 static void t4_free_txq(struct port_info *, struct sge_txq *);
+static int t4_alloc_tx_comp(struct port_info *pi);
+static void t4_free_tx_comp(struct port_info *pi);
 static int alloc_dma_memory(struct adapter *sc, size_t len, int flags,
     ddi_device_acc_attr_t *acc_attr, ddi_dma_attr_t *dma_attr,
     ddi_dma_handle_t *dma_hdl, ddi_acc_handle_t *acc_hdl, uint64_t *pba,
@@ -119,9 +118,11 @@ static int free_desc_ring(ddi_dma_handle_t *dhdl, ddi_acc_handle_t *ahdl);
 static int alloc_tx_copybuffer(struct adapter *sc, size_t len,
     ddi_dma_handle_t *dma_hdl, ddi_acc_handle_t *acc_hdl, uint64_t *pba,
     caddr_t *pva);
-static inline bool t4_get_new_rsp(const t4_sge_iq_t *, struct rsp_ctrl *);
+static inline bool t4_iq_get_entry(const t4_sge_iq_t *,
+    const struct rsp_ctrl **);
 static inline void t4_iq_next_entry(t4_sge_iq_t *iq);
-static t4_iq_result_t t4_process_event_iq(t4_sge_iq_t *event_iq);
+static t4_iq_result_t t4_process_fw_iq(t4_sge_iq_t *);
+static t4_iq_result_t t4_process_tx_comp_iq(t4_sge_iq_t *);
 static bool t4_fl_refill(struct sge_fl *, uint_t);
 static void t4_sfl_enqueue(struct adapter *, struct sge_fl *);
 static void t4_sfl_process(void *);
@@ -159,8 +160,7 @@ static kstat_t *setup_txq_kstats(struct port_info *pi, struct sge_txq *txq,
     int idx);
 static int update_txq_kstats(kstat_t *ksp, int rw);
 static void t4_sge_egr_update(t4_sge_iq_t *, const struct rss_header *);
-static int t4_handle_cpl_msg(t4_sge_iq_t *, const struct rss_header *,
-    mblk_t *);
+static int t4_handle_fw_cpl_msg(t4_sge_iq_t *, const struct rss_header *);
 static int t4_handle_fw_msg(t4_sge_iq_t *, const struct rss_header *);
 
 static kmem_cache_t *rxbuf_cache_create(struct rxbuf_cache_params *);
@@ -173,14 +173,6 @@ static inline void *
 t4_rss_payload(const struct rss_header *rss)
 {
 	return ((void *)(&rss[1]));
-}
-
-static inline t4_sge_iq_t **
-t4_iqmap_slot(struct adapter *sc, uint_t cntxt_id)
-{
-	const uint_t idx = cntxt_id - sc->sge.iqmap_start;
-	VERIFY3U(idx, <, sc->sge.iqmap_sz);
-	return (&sc->sge.iqmap[idx]);
 }
 
 static inline t4_sge_eq_t **
@@ -202,16 +194,6 @@ t4_eq_credit(t4_sge_eq_t *eq, uint16_t idx)
 	return (&credits[idx * EQ_HC_SIZE]);
 }
 
-static inline struct sge_rxq *
-t4_iq_to_rxq(t4_sge_iq_t *iq)
-{
-	if (iq->tsi_iqtype == TIQT_ETH_RX) {
-		return (__containerof(iq, struct sge_rxq, iq));
-	} else {
-		return (NULL);
-	}
-}
-
 static inline t4_sge_iq_t *
 t4_fl_to_iq(struct sge_fl *fl)
 {
@@ -220,8 +202,6 @@ t4_fl_to_iq(struct sge_fl *fl)
 	 * only case we need to worry about.
 	 */
 	struct sge_rxq *rxq = __containerof(fl, struct sge_rxq, fl);
-	ASSERT(rxq->iq.tsi_iqtype == TIQT_ETH_RX);
-
 	return (&rxq->iq);
 }
 
@@ -380,42 +360,6 @@ t4_sge_init(struct adapter *sc)
 	    V_TIMERVALUE5(us_to_core_ticks(sc, p->holdoff_timer_us[5])));
 }
 
-static uint_t
-t4_queue_to_intrq(struct adapter *sc, uint_t q_idx)
-{
-	return (q_idx % sc->intr_queue_cfg.intr_per_port);
-}
-
-/*
- * Assign an interrupt event queue to the Rx queue specified by q_idx. If
- * we are in TIP_PER_PORT mode, this is done by multiplexing the Rx queues
- * across the port's interrupt queues. Otherwise, all events are directed
- * to the adapter-wide firmware queue.
- */
-static void
-t4_rxq_intr_assign(struct port_info *pi, uint_t rxq_idx,
-    struct t4_iq_params *iqp)
-{
-	struct adapter *sc = pi->adapter;
-	const struct t4_intrs_queues *iqc = &sc->intr_queue_cfg;
-
-	switch (iqc->intr_plan) {
-	case TIP_PER_PORT: {
-		uint_t intr_iq_idx = t4_queue_to_intrq(sc, rxq_idx);
-		iqp->tip_intr_evtq = &pi->intr_iqs[intr_iq_idx];
-		iqp->tip_intr_idx = INTR_FORWARDED;
-		break;
-	}
-	case TIP_SINGLE:
-	case TIP_ERR_QUEUES:
-	default:
-		/* Forward all RXQ interrupts to FWQ */
-		iqp->tip_intr_evtq = &sc->sge.fwq;
-		iqp->tip_intr_idx = INTR_FORWARDED;
-		break;
-	}
-}
-
 void
 t4_port_kstats_init(struct port_info *pi)
 {
@@ -453,27 +397,15 @@ t4_port_queues_init(struct port_info *pi)
 		}
 	}
 
+	if ((rc = t4_alloc_tx_comp(pi)) != 0)
+		goto cleanup;
+
 	struct sge_txq *txq;
 	for_each_txq(pi, q_idx, txq) {
 		txq->eq.tse_flags = 0;
 		txq->eq.tse_tx_chan = pi->tx_chan;
 		txq->eq.tse_qsize = sc->props.qsize_txq;
-
-		if (sc->intr_queue_cfg.intr_plan == TIP_PER_PORT) {
-			/*
-			 * If we have per port interrupts, then multiplex
-			 * TX completion events across them.
-			 */
-			uint_t intr_iq_idx = t4_queue_to_intrq(sc, q_idx);
-			txq->eq.tse_iqid =
-			    pi->intr_iqs[intr_iq_idx].tsi_cntxt_id;
-		} else {
-			/*
-			 * Otherwise, handle all TX completion events in
-			 * the firmware queue.
-			 */
-			txq->eq.tse_iqid = sc->sge.fwq.tsi_cntxt_id;
-		}
+		txq->eq.tse_iqid = pi->pi_tx_comp->tsi_cntxt_id;
 
 		if ((rc = t4_alloc_txq(pi, txq, q_idx)) != 0) {
 			goto cleanup;
@@ -492,21 +424,38 @@ t4_port_queues_fini(struct port_info *pi)
 {
 	uint_t i;
 
-	struct sge_txq *txq;
-	for_each_txq(pi, i, txq) {
-		t4_free_txq(pi, txq);
+	if (pi->pi_txq != NULL) {
+		struct sge_txq *txq;
+		for_each_txq(pi, i, txq) {
+			t4_free_txq(pi, txq);
+		}
 	}
 
-	struct sge_rxq *rxq;
-	for_each_rxq(pi, i, rxq) {
-		t4_free_rxq(pi, rxq);
+	t4_free_tx_comp(pi);
+
+	if (pi->pi_rxq != NULL) {
+		struct sge_rxq *rxq;
+		for_each_rxq(pi, i, rxq) {
+			t4_free_rxq(pi, rxq);
+		}
 	}
+}
+
+static void
+t4_enable_iq(t4_sge_iq_t *iq)
+{
+	ASSERT0(iq->tsi_flags & IQ_ENABLED);
+	ASSERT(MUTEX_HELD(&iq->tsi_lock));
+	iq->tsi_flags |= IQ_ENABLED;
+	t4_iq_gts_incr_and_arm(iq, 0);
 }
 
 void
 t4_port_queues_enable(struct port_info *pi)
 {
+	PORT_LOCK_ASSERT_OWNED(pi);
 	ASSERT(pi->flags & TPF_INIT_DONE);
+	ASSERT3U(pi->rxq_count, >, 0);
 
 	uint_t i;
 	struct adapter *sc = pi->adapter;
@@ -514,30 +463,31 @@ t4_port_queues_enable(struct port_info *pi)
 
 	mutex_enter(&sc->sfl_lock);
 	for_each_rxq(pi, i, rxq) {
-		t4_sge_iq_t *iq = &rxq->iq;
-
-		IQ_LOCK(iq);
-		VERIFY0(iq->tsi_flags & IQ_ENABLED);
-		iq->tsi_flags |= IQ_ENABLED;
+		RXQ_LOCK(rxq);
+		t4_enable_iq(&rxq->iq);
 
 		/*
 		 * Freelists which were marked "doomed" by a previous
 		 * t4_port_queues_disable() call should clear that status.
 		 */
 		rxq->fl.sfl_flags &= ~SFL_DOOMED;
-
-		t4_iq_gts_update(iq, iq->tsi_gts_rearm, 0);
-		IQ_UNLOCK(iq);
+		RXQ_UNLOCK(rxq);
 	}
 	mutex_exit(&sc->sfl_lock);
 
+	IQ_LOCK(pi->pi_tx_comp);
+	t4_enable_iq(pi->pi_tx_comp);
+	IQ_UNLOCK(pi->pi_tx_comp);
+
+	ADAPTER_TX_COMP_LOCK(sc);
+	sc->adap_tx_comp[pi->port_id] = pi->pi_tx_comp;
+	ADAPTER_TX_COMP_UNLOCK(sc);
+
 	struct sge_txq *txq;
 	for_each_txq(pi, i, txq) {
-		t4_sge_eq_t *eq = &txq->eq;
-
-		EQ_LOCK(eq);
-		eq->tse_flags |= EQ_ENABLED;
-		EQ_UNLOCK(eq);
+		TXQ_LOCK(txq);
+		txq->eq.tse_flags |= EQ_ENABLED;
+		TXQ_UNLOCK(txq);
 	}
 }
 
@@ -548,14 +498,13 @@ t4_port_queues_disable(struct port_info *pi)
 	struct adapter *sc = pi->adapter;
 	struct sge_rxq *rxq;
 
+	PORT_LOCK_ASSERT_OWNED(pi);
 	ASSERT(pi->flags & TPF_INIT_DONE);
 
 	for_each_rxq(pi, i, rxq) {
-		t4_sge_iq_t *iq = &rxq->iq;
-
-		IQ_LOCK(iq);
-		iq->tsi_flags &= ~IQ_ENABLED;
-		IQ_UNLOCK(iq);
+		RXQ_LOCK(rxq);
+		rxq->iq.tsi_flags &= ~(IQ_ENABLED);
+		RXQ_UNLOCK(rxq);
 	}
 
 	mutex_enter(&sc->sfl_lock);
@@ -563,15 +512,22 @@ t4_port_queues_disable(struct port_info *pi)
 		rxq->fl.sfl_flags |= SFL_DOOMED;
 	}
 	mutex_exit(&sc->sfl_lock);
+
 	/* TODO: need to wait for all fl's to be removed from sc->sfl */
+
+	ADAPTER_TX_COMP_LOCK(sc);
+	sc->adap_tx_comp[pi->port_id] = NULL;
+	ADAPTER_TX_COMP_UNLOCK(sc);
+
+	IQ_LOCK(pi->pi_tx_comp);
+	pi->pi_tx_comp->tsi_flags &= ~(IQ_ENABLED);
+	IQ_UNLOCK(pi->pi_tx_comp);
 
 	struct sge_txq *txq;
 	for_each_txq(pi, i, txq) {
-		t4_sge_eq_t *eq = &txq->eq;
-
-		EQ_LOCK(eq);
-		eq->tse_flags &= ~EQ_ENABLED;
-		EQ_UNLOCK(eq);
+		TXQ_LOCK(txq);
+		txq->eq.tse_flags &= ~(EQ_ENABLED);
+		TXQ_UNLOCK(txq);
 	}
 	/*
 	 * TODO: issue flush WR to EQs and wait for EGR update to ensure that
@@ -645,28 +601,35 @@ t4_eq_update_dbq_timer(t4_sge_eq_t *eq, struct port_info *pi)
 }
 
 /*
- * Update (via GTS) the interrupt/timer config and CIDX value for a specified
- * ingress queue.
+ * Write a GTS message to update the device's cidx value and re-arm
+ * the interrupt. See the 'GTS Messages' section of the theory
+ * statement for more information.
  */
 void
-t4_iq_gts_update(t4_sge_iq_t *iq, t4_gts_config_t cfg, uint16_t cidx_incr)
+t4_iq_gts_incr_and_arm(t4_sge_iq_t *iq, uint16_t cidx_incr)
 {
+	IQ_LOCK_ASSERT_OWNED(iq);
+	/* We always re-arm the timer. */
+	ASSERT3S(iq->tsi_gts_rearm & TGC_START_COUNTER, !=, TGC_START_COUNTER);
 	const uint32_t value =
 	    V_INGRESSQID((uint32_t)iq->tsi_cntxt_id) |
 	    V_CIDXINC((uint32_t)cidx_incr) |
-	    V_SEINTARM((uint32_t)cfg);
+	    V_SEINTARM((uint32_t)iq->tsi_gts_rearm);
 	t4_write_reg(iq->tsi_adapter, MYPF_REG(A_SGE_PF_GTS), value);
 }
 
 /*
- * Update (via GTS) the CIDX value for a specified ingress queue.
- *
- * This _only_ increments CIDX and does not alter any other timer related state
- * associated with the IQ.
+ * Write a GTS message for the sole purpose of updating the device's
+ * cidx value; do not re-arm the interrupt. See the 'GTS Messages'
+ * section of the theory statement for more information.
  */
 static void
-t4_iq_gts_incr(t4_sge_iq_t *iq, uint16_t cidx_incr)
+t4_iq_gts_incr_only(t4_sge_iq_t *iq, uint16_t cidx_incr)
 {
+	IQ_LOCK_ASSERT_OWNED(iq);
+	/* There is no use for this outside of Rx queue polling. */
+	ASSERT3S(iq->tsi_flags & IQ_POLLING, !=, 0);
+
 	if (cidx_incr == 0) {
 		return;
 	}
@@ -678,50 +641,104 @@ t4_iq_gts_incr(t4_sge_iq_t *iq, uint16_t cidx_incr)
 	t4_write_reg(iq->tsi_adapter, MYPF_REG(A_SGE_PF_GTS), value);
 }
 
+static void
+t4_process_rxqs(struct port_info *pi, uint16_t intr_vec)
+{
+	for (uint_t i = 0; i < pi->rxq_count; i++) {
+		struct sge_rxq *rxq = &pi->pi_rxq[i];
+		if (rxq->iq.tsi_intr_idx == intr_vec) {
+			t4_sge_iq_t *rx_iq = &rxq->iq;
+			(void) t4_process_rx_iq(rx_iq, rx_iq->tsi_qsize / 8,
+			    NULL);
+		}
+	}
+}
+
+static void
+t4_process_tx_comp(struct adapter *sc)
+{
+	mutex_enter(&sc->adap_tx_comp_lock);
+	for (uint_t i = 0; i < sc->params.nports; i++) {
+		t4_sge_iq_t *tx_comp = sc->adap_tx_comp[i];
+
+		if (tx_comp != NULL)
+			(void) t4_process_tx_comp_iq(sc->adap_tx_comp[i]);
+	}
+	mutex_exit(&sc->adap_tx_comp_lock);
+}
+
+/*
+ * Single shared interrupt for errors, firmware queue, tx completion
+ * queues, and rx queues.
+ */
 uint_t
-t4_intr_all(caddr_t arg1, caddr_t arg2)
+t4_intr_single(caddr_t arg1, caddr_t arg2)
 {
 	struct adapter *sc = (struct adapter *)arg1;
 
 	/* handle any device errors */
 	t4_write_reg(sc, MYPF_REG(A_PCIE_PF_CLI), 0);
 	(void) t4_slow_intr_handler(sc);
+	(void) t4_process_fw_iq(&sc->sge.fwq);
 
-	/* process fwq */
-	(void) t4_process_event_iq(&sc->sge.fwq);
+	ASSERT3U(sc->intr_queue_cfg.intr_count, ==, 1);
+	for (uint_t i = 0; i < sc->params.nports; i++) {
+		t4_process_rxqs(sc->port[i], 0);
+	}
 
+	t4_process_tx_comp(sc);
 	return (DDI_INTR_CLAIMED);
 }
 
+/* ISR for dedicated error interrupt. */
 uint_t
 t4_intr_err(caddr_t arg1, caddr_t arg2)
 {
 	struct adapter *sc = (struct adapter *)arg1;
+	ASSERT3P(arg2, ==, NULL);
 
-	/* handle any device errors */
 	t4_write_reg(sc, MYPF_REG(A_PCIE_PF_CLI), 0);
 	(void) t4_slow_intr_handler(sc);
-
 	return (DDI_INTR_CLAIMED);
 }
 
+/* ISR when tx/rx queues share interrupt. */
 uint_t
-t4_intr_fwq(caddr_t arg1, caddr_t arg2)
+t4_intr_shared(caddr_t arg1, caddr_t arg2)
 {
 	struct adapter *sc = (struct adapter *)arg1;
+	ASSERT3P(arg2, ==, NULL);
 
-	(void) t4_process_event_iq(&sc->sge.fwq);
+	(void) t4_process_fw_iq(&sc->sge.fwq);
 
+	ASSERT3U(sc->intr_queue_cfg.intr_count, ==, 2);
+	for (uint_t i = 0; i < sc->params.nports; i++) {
+		t4_process_rxqs(sc->port[i], 1);
+	}
+
+	t4_process_tx_comp(sc);
+	return (DDI_INTR_CLAIMED);
+}
+
+/* ISR when firmware queue and tx queues shared interrupt. */
+uint_t
+t4_intr_fwq_and_txq(caddr_t arg1, caddr_t arg2)
+{
+	struct adapter *sc = (struct adapter *)arg1;
+	ASSERT3P(arg2, ==, NULL);
+
+	(void) t4_process_fw_iq(&sc->sge.fwq);
+	t4_process_tx_comp(sc);
 	return (DDI_INTR_CLAIMED);
 }
 
 uint_t
-t4_intr_port_queue(caddr_t arg1, caddr_t arg2)
+t4_intr_rxq(caddr_t arg1, caddr_t arg2)
 {
-	t4_sge_iq_t *iq = (t4_sge_iq_t *)arg1;
-
-	(void) t4_process_event_iq(iq);
-
+	struct port_info *pi = (struct port_info *)arg1;
+	const uint_t intr_vec = (uintptr_t)arg2;
+	ASSERT3U(pi->adapter->intr_queue_cfg.intr_count, >, 2);
+	t4_process_rxqs(pi, intr_vec);
 	return (DDI_INTR_CLAIMED);
 }
 
@@ -743,87 +760,64 @@ struct sge_iq_totals {
 	uint_t sit_desc;
 	uint_t sit_flbuf;
 	uint_t sit_cpl;
-	uint_t sit_intr;
 	uint_t sit_rx_bytes;
 };
 
-/*
- * Process entries on an event Ingress Queue. This type of queue receives
- * firmware events, Tx EGR messages, and Rx forwarded interrupts only. It is
- * used by the firmware queue and the individual port queues.
- */
 static t4_iq_result_t
-t4_process_event_iq(t4_sge_iq_t *event_iq)
+t4_process_fw_iq(t4_sge_iq_t *fw_iq)
 {
 	int rc = TIR_SUCCESS;
-	struct adapter *sc = event_iq->tsi_adapter;
+	struct adapter *sc = fw_iq->tsi_adapter;
 
-	const uint_t desc_limit = event_iq->tsi_qsize / 8;
+	const uint_t desc_limit = fw_iq->tsi_qsize / 8;
 	struct sge_iq_totals totals = { 0 };
 	uint_t cidx_incr = 0;
-	struct rsp_ctrl ctrl;
-	list_t iql_fwd;
+	const struct rsp_ctrl *ctrl = NULL;
 
-	ASSERT3S(event_iq->tsi_iqtype, ==, TIQT_EVENT);
-	ASSERT3P(event_iq->tsi_intr_evtq, ==, NULL);
+	IQ_LOCK(fw_iq);
 
-	IQ_LOCK(event_iq);
-	if ((event_iq->tsi_flags & IQ_ENABLED) == 0) {
-		IQ_UNLOCK(event_iq);
+	if ((fw_iq->tsi_flags & IQ_ENABLED) == 0) {
+		IQ_UNLOCK(fw_iq);
 		return (TIR_DISABLED);
 	}
 
-	list_create(&iql_fwd, sizeof (t4_sge_iq_t),
-	    offsetof(t4_sge_iq_t, tsi_intr_fwd_node));
+	while (t4_iq_get_entry(fw_iq, &ctrl)) {
+		const uint8_t rsp_type = G_RSPD_TYPE(ctrl->u.type_gen);
+		const bool overflowed = (ctrl->u.type_gen & F_RSPD_QOVFL) != 0;
 
-	while (t4_get_new_rsp(event_iq, &ctrl)) {
-		const uint8_t rsp_type = G_RSPD_TYPE(ctrl.u.type_gen);
-		const bool overflowed = (ctrl.u.type_gen & F_RSPD_QOVFL) != 0;
-
+		/*
+		 * We do not expect this to happen, see the 'IQ
+		 * Overflow Bit' section of the theory statement in
+		 * t4_nexus.c.
+		 */
 		if (overflowed) {
-			event_iq->tsi_stats.sis_overflow++;
+			fw_iq->tsi_stats.sis_overflow++;
 		}
 
 		const struct rss_header *rss =
-		    (const struct rss_header *)event_iq->tsi_cdesc;
+		    (const struct rss_header *)fw_iq->tsi_cdesc;
 
-		DTRACE_PROBE3(t4__event__iq__entry, t4_sge_iq_t *, event_iq,
-		    struct rsp_ctrl *, &ctrl, struct rss_header *, rss);
-		ASSERT((rsp_type & (X_RSPD_TYPE_CPL | X_RSPD_TYPE_INTR)) != 0);
+		DTRACE_PROBE3(t4__iq__entry, t4_sge_iq_t *, fw_iq,
+		    struct rsp_ctrl *, ctrl, struct rss_header *, rss);
+		ASSERT((rsp_type & X_RSPD_TYPE_CPL) != 0);
 
 		switch (rsp_type) {
 		case X_RSPD_TYPE_CPL:
 			totals.sit_cpl++;
-			(void) t4_handle_cpl_msg(event_iq, rss, NULL);
-			break;
-
-		case X_RSPD_TYPE_INTR:
-			totals.sit_intr++;
-			const uint32_t tgt_qid = BE_32(ctrl.pldbuflen_qid);
-
-			t4_sge_iq_t *tgt_iq = *t4_iqmap_slot(sc, tgt_qid);
-			/*
-			 * Make sure the forwarded interrupt was sent to the
-			 * expected event queue.
-			 */
-			ASSERT3P(tgt_iq->tsi_intr_evtq, ==, event_iq);
-
-			if (!list_link_active(&tgt_iq->tsi_intr_fwd_node)) {
-				list_insert_tail(&iql_fwd, tgt_iq);
-			}
+			(void) t4_handle_fw_cpl_msg(fw_iq, rss);
 			break;
 
 		default:
 			cxgb_printf(sc->dip, CE_WARN, "unexpected IQ entry "
-			    "type %d on IQ %u of type %d", rsp_type,
-			    event_iq->tsi_cntxt_id, event_iq->tsi_iqtype);
+			    "type %d on FW IQ %u (0x%p)", rsp_type,
+			    fw_iq->tsi_cntxt_id, fw_iq);
 			break;
 		}
 
-		t4_iq_next_entry(event_iq);
+		t4_iq_next_entry(fw_iq);
 		cidx_incr++;
 		totals.sit_desc++;
-		event_iq->tsi_stats.sis_processed++;
+		fw_iq->tsi_stats.sis_processed++;
 
 		if (cidx_incr == desc_limit) {
 			rc = TIR_BUDGET_MAX;
@@ -832,41 +826,105 @@ t4_process_event_iq(t4_sge_iq_t *event_iq)
 	}
 
 	/*
-	 * At this point we may have collected a number of interrupt forwarding
-	 * entries for Rx IQs, indicating that they have outstanding data ready
-	 * for consumption. We process those now while still in interrupt
-	 * context. We remain holding the event IQ's mutex while doing this
-	 * work. No additional interrupts should be generated for this event IQ
-	 * until after we have finished processing and re-armed the interrupt
-	 * via t4_iq_gts_update().
-	 *
-	 * There is a finite budget for processing each rx queue, and not all
-	 * data is guaranteed to be processed as part of this interrupt. Each rx
-	 * queue should re-arm its interrupt to trigger a fresh interrupt later
-	 * if polling mode has not been enabled.
+	 * Send an update to the device about the event queue's new cidx and
+	 * re-arm its interrupt.
 	 */
-	t4_sge_iq_t *rx_iq = NULL;
-	while ((rx_iq = list_remove_head(&iql_fwd)) != NULL) {
-		(void) t4_process_rx_iq(rx_iq, rx_iq->tsi_qsize / 8, NULL);
+	if (cidx_incr > 0) {
+		t4_iq_gts_incr_and_arm(fw_iq, cidx_incr);
+	}
+
+	IQ_UNLOCK(fw_iq);
+
+	DTRACE_PROBE3(t4__iq__processed, t4_sge_iq_t *, fw_iq,
+	    struct sge_iq_totals *, &totals, t4_iq_result_t, rc);
+	return (rc);
+}
+
+static t4_iq_result_t
+t4_process_tx_comp_iq(t4_sge_iq_t *tx_iq)
+{
+	int rc = TIR_SUCCESS;
+	const uint_t desc_limit = tx_iq->tsi_qsize / 8;
+	struct sge_iq_totals totals = { 0 };
+	uint_t cidx_incr = 0;
+	const struct rsp_ctrl *ctrl = NULL;
+
+	IQ_LOCK(tx_iq);
+	const bool enabled = (tx_iq->tsi_flags & IQ_ENABLED) != 0;
+
+	if (!enabled) {
+		IQ_UNLOCK(tx_iq);
+		return (TIR_DISABLED);
+	}
+
+	while (t4_iq_get_entry(tx_iq, &ctrl)) {
+		const bool overflowed = (ctrl->u.type_gen & F_RSPD_QOVFL) != 0;
+		ASSERT3S(G_RSPD_TYPE(ctrl->u.type_gen), ==, X_RSPD_TYPE_CPL);
+
+		/*
+		 * We do not expect this to happen, see the 'IQ
+		 * Overflow Bit' section of the theory statement in
+		 * t4_nexus.c.
+		 */
+		if (overflowed) {
+			tx_iq->tsi_stats.sis_overflow++;
+		}
+
+		const struct rss_header *rss =
+		    (const struct rss_header *)tx_iq->tsi_cdesc;
+
+		/*
+		 * Devices previous to T6 wrap the EGR update inside
+		 * of a CPL_FW4_MSG, so first we need to unwrap it.
+		 */
+		if (rss->opcode == CPL_FW4_MSG) {
+			const struct cpl_fw6_msg *cpl = (const void *)(rss + 1);
+			ASSERT3U(cpl->type, ==, FW_TYPE_RSSCPL);
+			rss = (const struct rss_header *)&cpl->data[0];
+		}
+
+		DTRACE_PROBE3(t4__iq__entry, t4_sge_iq_t *, tx_iq,
+		    struct rsp_ctrl *, ctrl, struct rss_header *, rss);
+		ASSERT3S(rss->opcode, ==, CPL_SGE_EGR_UPDATE);
+
+		totals.sit_cpl++;
+		/*
+		 * Instead of doing the EGR update here, which grabs
+		 * the TXQ lock, we could build up whatever state is
+		 * required to satisfy t4_sge_egr_update() and then
+		 * call it after the IQ_UNLOCK.
+		 */
+		t4_sge_egr_update(tx_iq, rss);
+		t4_iq_next_entry(tx_iq);
+		cidx_incr++;
+		totals.sit_desc++;
+		tx_iq->tsi_stats.sis_processed++;
+
+		if (cidx_incr == desc_limit) {
+			rc = TIR_BUDGET_MAX;
+			break;
+		}
 	}
 
 	/*
 	 * Send an update to the device about the event queue's new cidx and
 	 * re-arm its interrupt.
 	 */
-	ASSERT3U(cidx_incr, >, 0);
-	t4_iq_gts_update(event_iq, event_iq->tsi_gts_rearm, cidx_incr);
-	IQ_UNLOCK(event_iq);
+	if (cidx_incr > 0) {
+		t4_iq_gts_incr_and_arm(tx_iq, cidx_incr);
+	}
 
-	DTRACE_PROBE3(t4__event__iq__processed, t4_sge_iq_t *, event_iq,
+	IQ_UNLOCK(tx_iq);
+
+	DTRACE_PROBE3(t4__iq__processed, t4_sge_iq_t *, tx_iq,
 	    struct sge_iq_totals *, &totals, t4_iq_result_t, rc);
 	return (rc);
 }
 
 /*
- * Process entries on an Rx Ingress Queue. When called from interrupt context
- * 'desc_budget' should be non-zero and 'tpr' should be NULL. When called from
- * polling context 'desc_budget' should be zero and 'tpr' should be non-NULL.
+ * Process entries on an Rx Ingress Queue. When called from interrupt
+ * context 'desc_budget' is non-zero and 'tpr' is NULL. When called
+ * from polling context 'desc_budget' is zero and 'tpr' is non-NULL.
  */
 t4_iq_result_t
 t4_process_rx_iq(t4_sge_iq_t *rx_iq, uint_t desc_budget,
@@ -874,43 +932,56 @@ t4_process_rx_iq(t4_sge_iq_t *rx_iq, uint_t desc_budget,
 {
 	struct adapter *sc = rx_iq->tsi_adapter;
 	struct sge_fl *fl = rx_iq->tsi_fl;
-	struct sge_rxq *rxq = t4_iq_to_rxq(rx_iq);
+	struct sge_rxq *rxq = __containerof(rx_iq, struct sge_rxq, iq);
 	const uint_t byte_limit = (tpr != NULL) ? tpr->tpr_byte_budget : 0;
 	mblk_t *mp_head = NULL, **mp_tail = &mp_head;
 	struct sge_iq_totals totals = { 0 };
 	uint_t cidx_incr = 0;
-	struct rsp_ctrl ctrl;
+	const struct rsp_ctrl *ctrl = NULL;
 	t4_iq_result_t rc = TIR_SUCCESS;
 
-	ASSERT3S(rx_iq->tsi_iqtype, ==, TIQT_ETH_RX);
-	ASSERT3P(rx_iq->tsi_intr_evtq, !=, NULL);
 	ASSERT3P(rxq, !=, NULL);
-	/* Rx queues require an FL. */
-	ASSERT3P(fl, !=, NULL);
 	/*
 	 * The desc_budget is used only when processing in interrupt context.
 	 * The tpr is used only when proessing in polling context.
 	 */
 	ASSERT(desc_budget == 0 || tpr == NULL);
 
-	IQ_LOCK(rx_iq);
-	const bool is_polling = (rx_iq->tsi_flags & IQ_POLLING) != 0;
-	if ((rx_iq->tsi_flags & IQ_ENABLED) == 0) {
-		IQ_UNLOCK(rx_iq);
+	RXQ_LOCK(rxq);
+	const bool enabled = (rx_iq->tsi_flags & IQ_ENABLED) != 0;
+	const bool polling = (rx_iq->tsi_flags & IQ_POLLING) != 0;
+
+	if (!enabled) {
+		RXQ_UNLOCK(rxq);
 		return (TIR_DISABLED);
-	} else if (is_polling && tpr == NULL) {
+	} else if (polling && tpr == NULL) {
 		/*
 		 * Skip IQ processing driven from interrupt when port is
 		 * configured for polling.
 		 */
-		IQ_UNLOCK(rx_iq);
+		RXQ_UNLOCK(rxq);
 		return (TIR_POLLING);
 	}
 
-	while (t4_get_new_rsp(rx_iq, &ctrl)) {
-		const uint8_t rsp_type = G_RSPD_TYPE(ctrl.u.type_gen);
-		const bool overflowed = (ctrl.u.type_gen & F_RSPD_QOVFL) != 0;
+	/* Rx queues require an FL. */
+	ASSERT3P(fl, !=, NULL);
 
+	while (t4_iq_get_entry(rx_iq, &ctrl)) {
+		const uint8_t rsp_type = G_RSPD_TYPE(ctrl->u.type_gen);
+		const bool overflowed = (ctrl->u.type_gen & F_RSPD_QOVFL) != 0;
+
+		/*
+		 * We program the device so that all Rx IQs make use
+		 * of Free List (FL) buffers, and thus we only expect
+		 * to receive X_RSPD_TYPE_FLBUF entries.
+		 */
+		ASSERT3U(rsp_type, ==, X_RSPD_TYPE_FLBUF);
+
+		/*
+		 * We do not expect this to happen, see the 'IQ
+		 * Overflow Bit' section of the theory statement in
+		 * t4_nexus.c.
+		 */
 		if (overflowed) {
 			rx_iq->tsi_stats.sis_overflow++;
 		}
@@ -918,85 +989,63 @@ t4_process_rx_iq(t4_sge_iq_t *rx_iq, uint_t desc_budget,
 		const struct rss_header *rss =
 		    (const struct rss_header *)rx_iq->tsi_cdesc;
 
-		DTRACE_PROBE3(t4__rx__iq__entry, t4_sge_iq_t *, rx_iq,
-		    struct rsp_ctrl *, &ctrl, struct rss_header *, rss);
+		/*
+		 * We set SGE_CONTROL.RxPktCPLMode=1, the RSS + CPL
+		 * message should always be in the IQ entry.
+		 */
+		ASSERT3U(rss->opcode, ==, CPL_RX_PKT);
 
-		switch (rsp_type) {
-		case X_RSPD_TYPE_FLBUF: {
-			const uint32_t dlen_nb = BE_32(ctrl.pldbuflen_qid);
-			const struct cpl_rx_pkt *cpl = t4_rss_payload(rss);
+		DTRACE_PROBE3(t4__iq__entry, t4_sge_iq_t *, rx_iq,
+		    struct rsp_ctrl *, ctrl, struct rss_header *, rss);
 
-			if (rss->opcode == CPL_RX_PKT) {
-				const uint16_t pkt_len = BE_16(cpl->len);
-				const uint_t new_total =
-				    totals.sit_rx_bytes + pkt_len;
+		const uint32_t dlen_nb = BE_32(ctrl->pldbuflen_qid);
+		const struct cpl_rx_pkt *cpl = t4_rss_payload(rss);
+		const uint16_t pkt_len = BE_16(cpl->len);
+		const uint_t new_total = totals.sit_rx_bytes + pkt_len;
 
-				if (byte_limit != 0 && new_total > byte_limit) {
-					rc = TIR_BUDGET_MAX;
-					goto bail;
-				}
-			}
-
-			const bool newbuf = (dlen_nb & F_RSPD_NEWBUF) != 0;
-			const uint32_t data_len = G_RSPD_LEN(dlen_nb);
-			mblk_t *mp = t4_fl_get_payload(fl, data_len, newbuf);
-			if (mp == NULL) {
-				/* Rearm IQ with longer-than-default timer */
-				t4_iq_gts_update(rx_iq, TGC_TIMER5, cidx_incr);
-				cidx_incr = 0;
-				rc = TIR_ALLOC_FAIL;
-				goto bail;
-			}
-
-			/*
-			 * Add this entry to the totals once we are past the
-			 * possible bail-outs above.
-			 */
-			totals.sit_flbuf++;
-
-			if (rss->opcode == CPL_RX_PKT) {
-				mp->b_rptr += sc->sge.pktshift;
-
-				uint16_t err_vec;
-				if (sc->params.tp.rx_pkt_encap) {
-					/* Enabled only in T6 config file */
-					err_vec = G_T6_COMPR_RXERR_VEC(
-					    ntohs(cpl->err_vec));
-				} else {
-					err_vec = ntohs(cpl->err_vec);
-				}
-
-				const bool csum_ok = cpl->csum_calc && !err_vec;
-
-				if (csum_ok && !cpl->ip_frag) {
-					mac_hcksum_set(mp, 0, 0, 0, 0xffff,
-					    HCK_FULLCKSUM_OK | HCK_FULLCKSUM |
-					    HCK_IPV4_HDRCKSUM_OK);
-					rxq->stats.rxcsum++;
-				}
-
-				const uint16_t pkt_len = BE_16(cpl->len);
-				rxq->stats.rxpkts++;
-				rxq->stats.rxbytes += pkt_len;
-				totals.sit_rx_bytes += pkt_len;
-
-				*mp_tail = mp;
-				mp_tail = &mp->b_next;
-			} else {
-				(void) t4_handle_cpl_msg(rx_iq, rss, mp);
-			}
-			break;
+		if (byte_limit != 0 && new_total > byte_limit) {
+			rc = TIR_BUDGET_MAX;
+			goto bail;
 		}
 
-		default:
-			cxgb_printf(sc->dip, CE_WARN, "unexpected IQ entry "
-			    "type %d on IQ %u of type %d", rsp_type,
-			    rx_iq->tsi_cntxt_id, rx_iq->tsi_iqtype);
-#ifdef DEBUG
-			panic("unexpected IQ entry on rx queue");
-#endif
-			break;
+		const bool newbuf = (dlen_nb & F_RSPD_NEWBUF) != 0;
+		const uint32_t data_len = G_RSPD_LEN(dlen_nb);
+		mblk_t *mp = t4_fl_get_payload(fl, data_len, newbuf);
+		if (mp == NULL) {
+			rc = TIR_ALLOC_FAIL;
+			goto bail;
 		}
+
+		/*
+		 * Add this entry to the totals once we are past the
+		 * possible bail-outs above.
+		 */
+		totals.sit_flbuf++;
+		mp->b_rptr += sc->sge.pktshift;
+
+		uint16_t err_vec;
+		if (sc->params.tp.rx_pkt_encap) {
+			/* Enabled only in T6 config file */
+			err_vec = G_T6_COMPR_RXERR_VEC(ntohs(cpl->err_vec));
+		} else {
+			err_vec = ntohs(cpl->err_vec);
+		}
+
+		const bool csum_ok = cpl->csum_calc && !err_vec;
+
+		if (csum_ok && !cpl->ip_frag) {
+			mac_hcksum_set(mp, 0, 0, 0, 0xffff,
+			    HCK_FULLCKSUM_OK | HCK_FULLCKSUM |
+			    HCK_IPV4_HDRCKSUM_OK);
+			rxq->stats.rxcsum++;
+		}
+
+		rxq->stats.rxpkts++;
+		rxq->stats.rxbytes += pkt_len;
+		totals.sit_rx_bytes += pkt_len;
+
+		*mp_tail = mp;
+		mp_tail = &mp->b_next;
 
 		t4_iq_next_entry(rx_iq);
 		cidx_incr++;
@@ -1016,30 +1065,25 @@ t4_process_rx_iq(t4_sge_iq_t *rx_iq, uint_t desc_budget,
 	}
 
 bail:
+	rx_iq->tsi_cidx_update += cidx_incr;
+
 	if (tpr != NULL) {
 		/*
-		 * Do not re-arm interrupts while this IQ is being polled.
-		 * Just update the CIDX as necessary.
+		 * Do not re-arm interrupts while this IQ is being
+		 * polled; but instead send periodic CIDX updates.
+		 *
+		 * It's vital that we perform a CIDX increment
+		 * only after the interrupt threshold has been
+		 * reached. See the Interrupts section of
+		 * t4_nexus.c.
 		 */
-		if (cidx_incr != 0) {
-			t4_iq_gts_incr(rx_iq, cidx_incr);
+		ASSERT3S(rx_iq->tsi_intr_pktc_idx, >=, 0);
+		const int rx_thresh =
+		    sc->props.holdoff_pktcnt[(uint_t)rx_iq->tsi_intr_pktc_idx];
+		if (rx_iq->tsi_cidx_update > rx_thresh) {
+			t4_iq_gts_incr_only(rx_iq, rx_iq->tsi_cidx_update);
+			rx_iq->tsi_cidx_update = 0;
 		}
-	} else {
-		/*
-		 * Just being extra sure that any future code changes keep this
-		 * code path to interrupt processing only.
-		 */
-		ASSERT3U(desc_budget, >, 0);
-		ASSERT3P(tpr, ==, NULL);
-
-		/*
-		 * Make sure to re-arm the interrupt for this rx queue.
-		 * Remember, the actual interrupt is delivered to the event
-		 * queue (rq_iq->tsi_intr_evtq), but the generation of the
-		 * forwarded interrupt event requires arming the interrupt on
-		 * this rx queue.
-		 */
-		t4_iq_gts_update(rx_iq, rx_iq->tsi_gts_rearm, cidx_incr);
 	}
 
 	/*
@@ -1047,7 +1091,7 @@ bail:
 	 * IQ/RXQ lock, in case we need it to pass packets into the mac RX path.
 	 */
 	const uint64_t ring_gen_num = rxq->ring_gen_num;
-	IQ_UNLOCK(rx_iq);
+	RXQ_UNLOCK(rxq);
 
 	/*
 	 * First we deliver the packets up to mac to give the client a chance to
@@ -1063,6 +1107,58 @@ bail:
 	}
 
 	/*
+	 * When running in interrupt context, mac_rx_ring() may choose
+	 * to switch this queue into polling mode. In that case we
+	 * want to eschew re-arming the interrupt with a GTS
+	 * incr-and-arm and instead choose to periodically update the
+	 * CIDX with GTS incr-only updates instead.
+	 *
+	 * We only need to perform this check in interrupt context,
+	 * otherwise avoid taking the lock.
+	 *
+	 * It's important to check against tsi_cidx_update instead of
+	 * cidx_incr because there is technically a race to the GTS
+	 * message between the interrupt and the SRS polling thread.
+	 * If the polling thread somehow beats the interrupt to its
+	 * own increment, then tsi_cidx_update will be zero and we
+	 * avoid the spurious GTS write.
+	 */
+	if (tpr == NULL) {
+		RXQ_LOCK(rxq);
+		if (rx_iq->tsi_cidx_update > 0) {
+			/*
+			 * Do not use the previous 'polling' value
+			 * here. After delivering the packets to mac
+			 * it might have changed.
+			 */
+			if ((rx_iq->tsi_flags & IQ_POLLING) == 0) {
+				t4_iq_gts_incr_and_arm(rx_iq,
+				    rx_iq->tsi_cidx_update);
+				rx_iq->tsi_cidx_update = 0;
+			} else {
+				/*
+				 * It's vital that we perform a CIDX
+				 * increment only after the interrupt
+				 * threshold has been reached. See the
+				 * Interrupts section of t4_nexus.c.
+				 */
+				ASSERT3S(rx_iq->tsi_intr_pktc_idx, >=, 0);
+				const uint_t pktc_idx =
+				    (uint_t)rx_iq->tsi_intr_pktc_idx;
+				const int rx_thresh =
+				    sc->props.holdoff_pktcnt[pktc_idx];
+				if (rx_iq->tsi_cidx_update > rx_thresh) {
+					t4_iq_gts_incr_only(rx_iq,
+					    rx_iq->tsi_cidx_update);
+					rx_iq->tsi_cidx_update = 0;
+				}
+			}
+
+		}
+		RXQ_UNLOCK(rxq);
+	}
+
+	/*
 	 * Next we refill some FL buffers. If the FL is "starving", we enqueue
 	 * it on the starving list for further refilling on a background
 	 * thread.
@@ -1070,7 +1166,7 @@ bail:
 	if (fl != NULL && t4_fl_periodic_refill(fl)) {
 		t4_sfl_enqueue(sc, fl);
 	}
-	DTRACE_PROBE3(t4__rx__iq__processed, t4_sge_iq_t *, rx_iq,
+	DTRACE_PROBE3(t4__iq__processed, t4_sge_iq_t *, rx_iq,
 	    struct sge_iq_totals *, &totals, t4_iq_result_t, rc);
 	return (rc);
 }
@@ -1111,7 +1207,9 @@ t4_eth_tx(void *arg, mblk_t *frame)
 	txpkts.npkt = 0; /* indicates there's nothing in txpkts */
 
 	TXQ_LOCK(txq);
-	if ((eq->tse_flags & EQ_ENABLED) == 0) {
+	const bool enabled = (eq->tse_flags & EQ_ENABLED) != 0;
+
+	if (!enabled) {
 		/* Apply flow control until EQ is enabled. */
 		TXQ_UNLOCK(txq);
 		return (frame);
@@ -1239,17 +1337,9 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 	ASSERT(tip->tip_tmr_idx >= 0 && tip->tip_tmr_idx < SGE_NTIMERS);
 	ASSERT(tip->tip_pktc_idx < SGE_NCOUNTERS);
 	ASSERT(tip->tip_cong_chan == -1 || tip->tip_cong_chan > 0);
-
-	const bool intr_fwd = (tip->tip_intr_evtq != NULL);
-	const uint_t intr_idx =
-	    intr_fwd ? tip->tip_intr_evtq->tsi_cntxt_id : tip->tip_intr_idx;
-
-	ASSERT(intr_fwd || intr_idx < sc->intr_queue_cfg.intr_count);
-
 	mutex_init(&iq->tsi_lock, NULL, MUTEX_DRIVER,
-	    DDI_INTR_PRI(DDI_INTR_PRI(sc->intr_pri)));
+	    DDI_INTR_PRI(sc->intr_pri));
 	iq->tsi_flags = 0;
-	iq->tsi_iqtype = tip->tip_iq_type;
 	iq->tsi_adapter = sc;
 	iq->tsi_gts_rearm = V_QINTR_TIMER_IDX(tip->tip_tmr_idx);
 	iq->tsi_intr_pktc_idx = -1;
@@ -1271,8 +1361,6 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 	iq->tsi_cap = iq->tsi_qsize - 1;
 	iq->tsi_esize = tip->tip_esize;
 	iq->tsi_esize_bytes = t4_iq_esize_bytes[iq->tsi_esize];
-	iq->tsi_intr_evtq = intr_fwd ? tip->tip_intr_evtq : NULL;
-	iq->tsi_intr_idx = intr_fwd ? INTR_FORWARDED : intr_idx;
 
 	const size_t len = iq->tsi_qsize * iq->tsi_esize_bytes;
 	rc = alloc_desc_ring(sc, len, DDI_DMA_READ, &iq->tsi_desc_dhdl,
@@ -1307,11 +1395,10 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 	iq_cmd.type_to_iqandstindex = BE_32(
 	    /* Special handling for firmware event queue */
 	    (is_fwq ? F_FW_IQ_CMD_IQASYNCH : 0) |
-	    (intr_fwd ? F_FW_IQ_CMD_IQANDST : 0) |
-	    V_FW_IQ_CMD_IQANDSTINDEX(intr_idx) |
+	    V_FW_IQ_CMD_IQANDSTINDEX(iq->tsi_intr_idx) |
 	    V_FW_IQ_CMD_TYPE(FW_IQ_TYPE_FL_INT_CAP) |
 	    V_FW_IQ_CMD_VIID(pi->viid) |
-	    V_FW_IQ_CMD_IQANUD(X_UPDATEDELIVERY_INTERRUPT));
+	    V_FW_IQ_CMD_IQANUD(X_UPDATEDELIVERY_BOTH));
 
 	iq_cmd.iqdroprss_to_iqesize = BE_16(V_FW_IQ_CMD_IQPCIECH(pi->tx_chan) |
 	    F_FW_IQ_CMD_IQGTSMODE | V_FW_IQ_CMD_IQINTCNTTHRESH(pktc_idx) |
@@ -1343,7 +1430,7 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 		eq->tse_qsize = EQ_FLITS_TO_HC(fl->bufs_cap);
 
 		if ((rc = t4_alloc_eq_base(pi, eq)) != 0) {
-			t4_free_iq(pi, iq);
+			t4_free_iq(sc, iq);
 			return (rc);
 		}
 
@@ -1383,15 +1470,12 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 		iq_cmd.fl0size |= BE_16(eq->tse_qsize_spg);
 		iq_cmd.fl0addr |= BE_64(eq->tse_ring_ba);
 	}
-	if (!intr_fwd) {
-		iq->tsi_flags |= IQ_INTR;
-	}
 
 	rc = -t4_wr_mbox(sc, sc->mbox, &iq_cmd, sizeof (iq_cmd), &iq_cmd);
 	if (rc != 0) {
 		cxgb_printf(sc->dip, CE_WARN,
 		    "failed to create ingress queue: %d", rc);
-		t4_free_iq(pi, iq);
+		t4_free_iq(sc, iq);
 		return (rc);
 	}
 	iq->tsi_cntxt_id = BE_16(iq_cmd.iqid);
@@ -1402,8 +1486,6 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 	iq->tsi_cidx = 0;
 	iq->tsi_gen = F_RSPD_GEN;
 	iq->tsi_adapter = sc;
-
-	*t4_iqmap_slot(sc, iq->tsi_cntxt_id) = iq;
 
 	if (fl != NULL) {
 		t4_sge_eq_t *eq = &fl->eq;
@@ -1450,27 +1532,17 @@ t4_alloc_iq(struct port_info *pi, const t4_iq_params_t *tip, t4_sge_iq_t *iq,
 		}
 	}
 
-	/* Enable event (and firmware) queues IQs immediately */
-	if (iq->tsi_iqtype == TIQT_EVENT) {
-		iq->tsi_flags |= IQ_ENABLED;
-		t4_iq_gts_update(iq, iq->tsi_gts_rearm, 0);
-	}
-
 	return (0);
 }
 
 static void
-t4_free_iq(struct port_info *pi, t4_sge_iq_t *iq)
+t4_free_iq(struct adapter *sc, t4_sge_iq_t *iq)
 {
-	struct adapter *sc = iq->tsi_adapter;
+	ASSERT(!MUTEX_HELD(&iq->tsi_lock));
+	ASSERT3S(iq->tsi_flags & IQ_ENABLED, ==, 0);
+
 	struct sge_fl *fl = iq->tsi_fl;
 	t4_sge_eq_t *eq = fl != NULL ? &fl->eq : NULL;
-
-	/*
-	 * The onus is placed on the caller to ensure that no further activity
-	 * will occur on this IQ.
-	 */
-	iq->tsi_flags &= ~IQ_ENABLED;
 
 	if (iq->tsi_flags & IQ_ALLOC_DEV) {
 		/*
@@ -1493,6 +1565,7 @@ t4_free_iq(struct port_info *pi, t4_sge_iq_t *iq)
 			eq->tse_flags &= ~EQ_ALLOC_DEV;
 		}
 	}
+
 	if (iq->tsi_flags & IQ_ALLOC_HOST) {
 		(void) free_desc_ring(&iq->tsi_desc_dhdl, &iq->tsi_desc_ahdl);
 		iq->tsi_desc = NULL;
@@ -1501,12 +1574,8 @@ t4_free_iq(struct port_info *pi, t4_sge_iq_t *iq)
 		mutex_destroy(&iq->tsi_lock);
 		iq->tsi_flags &= ~IQ_ALLOC_HOST;
 	}
-	iq->tsi_flags &= ~IQ_INTR;
-	ASSERT0(iq->tsi_flags);
 
-	iq->tsi_intr_idx = 0;
-	iq->tsi_intr_evtq = NULL;
-	iq->tsi_iqtype = TIQT_UNINIT;
+	ASSERT3S(iq->tsi_flags, ==, 0);
 
 	if (fl != NULL) {
 		if (eq->tse_flags & EQ_ALLOC_DESC) {
@@ -1520,91 +1589,105 @@ t4_free_iq(struct port_info *pi, t4_sge_iq_t *iq)
 
 			eq->tse_flags &= ~EQ_ALLOC_DESC;
 		}
-		t4_free_eq(pi, eq);
+		t4_free_eq(sc, eq);
+		bzero(iq->tsi_fl, sizeof (struct sge_fl));
 		iq->tsi_fl = NULL;
 
 		ASSERT0(eq->tse_flags);
 	}
+
+	bzero(iq, sizeof (t4_sge_iq_t));
 }
 
 int
-t4_alloc_evt_iqs(struct adapter *sc)
+t4_alloc_fw_iq(struct adapter *sc)
 {
-	const t4_intr_plan_t plan = sc->intr_queue_cfg.intr_plan;
-
 	const t4_iq_params_t fwq_iqp = {
-		.tip_iq_type	= TIQT_EVENT,
 		.tip_tmr_idx	= sc->sge.fwq_tmr_idx,
 		.tip_pktc_idx	= sc->sge.fwq_pktc_idx,
 		.tip_qsize	= FW_IQ_QSIZE,
 		.tip_esize	= FW_IQ_ESIZE,
 		.tip_cong_chan	= -1,
-		.tip_intr_evtq	= NULL,
-		/*
-		 * The device error-handling interrupt always occupies the 0th
-		 * slot, which the firmware queue will share if no additional
-		 * interrupts are available.  Otherwise it uses the next slot
-		 * after that.
-		 */
-		.tip_intr_idx	= (plan == TIP_SINGLE) ? 0 : 1,
 	};
-	const int rc = t4_alloc_iq(sc->port[0], &fwq_iqp, &sc->sge.fwq, NULL);
+
+	int rc = t4_alloc_iq(sc->port[0], &fwq_iqp, &sc->sge.fwq, NULL);
 	if (rc != 0) {
-		cxgb_printf(sc->dip, CE_WARN,
-		    "failed to create firmware event queue: %d.", rc);
+		cxgb_printf(sc->dip, CE_WARN, "failed to create firmware "
+		    "event queue: %d.", rc);
 		return (rc);
 	}
 
-	if (plan == TIP_PER_PORT) {
-		const uint_t ipp = sc->intr_queue_cfg.intr_per_port;
-		const uint_t port_count = sc->params.nports;
-
-		for (uint_t i = 0; i < port_count; i++) {
-			struct port_info *port = sc->port[i];
-
-			for (uint_t j = 0; j < ipp; j++) {
-				const t4_iq_params_t iqp = {
-					.tip_iq_type	= TIQT_EVENT,
-					.tip_tmr_idx	= sc->sge.fwq_tmr_idx,
-					.tip_pktc_idx	= sc->sge.fwq_pktc_idx,
-					.tip_qsize	= FW_IQ_QSIZE,
-					.tip_esize	= FW_IQ_ESIZE,
-					.tip_cong_chan	= -1,
-					.tip_intr_evtq	= NULL,
-					.tip_intr_idx	= 2 + (i * ipp) + j,
-				};
-
-				const int rc = t4_alloc_iq(port, &iqp,
-				    &port->intr_iqs[j], NULL);
-				if (rc != 0) {
-					cxgb_printf(sc->dip, CE_WARN,
-					    "failed to create interrupt event "
-					    "queue %u for port %u: %d.", j, i,
-					    rc);
-					t4_free_evt_iqs(sc);
-					return (rc);
-				}
-			}
-		}
-	}
+	/* Enable firmware IQ immediately. */
+	IQ_LOCK(&sc->sge.fwq);
+	t4_enable_iq(&sc->sge.fwq);
+	IQ_UNLOCK(&sc->sge.fwq);
 
 	return (0);
 }
 
-void
-t4_free_evt_iqs(struct adapter *sc)
+static int
+t4_alloc_tx_comp(struct port_info *pi)
 {
-	const uint_t port_count = sc->params.nports;
+	const struct adapter *sc = pi->adapter;
+	const t4_iq_params_t iqp = {
+		.tip_tmr_idx	= sc->sge.fwq_tmr_idx,
+		.tip_pktc_idx	= sc->sge.fwq_pktc_idx,
+		.tip_qsize	= T4_TX_IQ_QSIZE,
+		.tip_esize	= T4_TX_IQ_ESIZE,
+		.tip_cong_chan	= -1,
+	};
 
-	for (uint_t i = 0; i < port_count; i++) {
-		struct port_info *port = sc->port[i];
+	pi->pi_tx_comp->tsi_intr_idx =
+	    sc->intr_queue_cfg.intr_plan == TIP_SINGLE ? 0 : 1;
 
-		for (uint_t j = 0; j < sc->intr_queue_cfg.intr_per_port; j++) {
-			t4_free_iq(port, &port->intr_iqs[j]);
-		}
+	int rc = t4_alloc_iq(pi, &iqp, pi->pi_tx_comp, NULL);
+
+	if (rc != 0) {
+		cxgb_printf(sc->dip, CE_WARN, "failed to create Tx completion "
+		    "queue for port %u: %d", pi->port_id, rc);
 	}
 
-	t4_free_iq(sc->port[0], &sc->sge.fwq);
+	return (rc);
+}
+
+void
+t4_free_fw_iq(struct adapter *sc)
+{
+	t4_free_iq(sc, &sc->sge.fwq);
+}
+
+static void
+t4_free_tx_comp(struct port_info *pi)
+{
+	t4_free_iq(pi->adapter, pi->pi_tx_comp);
+}
+
+static uint_t
+t4_rxq_intr_idx(struct port_info *pi, struct sge_rxq *rxq, uint_t rxq_idx)
+{
+	const struct t4_intrs_queues *iaq = &pi->adapter->intr_queue_cfg;
+	uint_t intr_idx = 0;
+
+	switch (iaq->intr_plan) {
+	case TIP_SINGLE:
+		intr_idx = 0;
+		break;
+
+	case TIP_TX_RX_SHARED:
+		intr_idx = 1;
+		break;
+
+	/*
+	 * Spread the Rx queues across the dedicated rx
+	 * host-interrupts as evenly as possible.
+	 */
+	case TIP_RX_PER_PORT:
+		intr_idx = pi->pi_rx_intr_start +
+		    (rxq_idx % iaq->num_rx_intrs_per_port);
+		break;
+	}
+
+	return (intr_idx);
 }
 
 static int
@@ -1615,7 +1698,6 @@ t4_alloc_rxq(struct port_info *pi, struct sge_rxq *rxq, uint_t q_idx)
 	rxq->port = pi;
 
 	t4_iq_params_t iqp = {
-		.tip_iq_type	= TIQT_ETH_RX,
 		.tip_tmr_idx	= pi->tmr_idx,
 		.tip_pktc_idx	= pi->pktc_idx,
 		.tip_qsize	= sc->props.qsize_rxq,
@@ -1623,7 +1705,12 @@ t4_alloc_rxq(struct port_info *pi, struct sge_rxq *rxq, uint_t q_idx)
 		.tip_fl_qsize	= sc->props.qsize_rxq,
 		.tip_cong_chan	= t4_get_tp_ch_map(sc, pi->tx_chan),
 	};
-	t4_rxq_intr_assign(pi, q_idx, &iqp);
+
+	for (uint_t i = 0; i < pi->rxq_count; i++) {
+		struct sge_rxq *rxq = &pi->pi_rxq[i];
+		rxq->iq.tsi_intr_idx = t4_rxq_intr_idx(pi, rxq, i);
+	}
+
 	const int rc = t4_alloc_iq(pi, &iqp, &rxq->iq, &rxq->fl);
 	if (rc != 0) {
 		return (rc);
@@ -1641,7 +1728,7 @@ t4_free_rxq(struct port_info *pi, struct sge_rxq *rxq)
 		rxq->ksp = NULL;
 	}
 
-	t4_free_iq(pi, &rxq->iq);
+	t4_free_iq(pi->adapter, &rxq->iq);
 }
 
 static int
@@ -1797,9 +1884,10 @@ t4_eq_alloc_eth(struct port_info *pi, t4_sge_eq_t *eq)
 }
 
 static void
-t4_free_eq(struct port_info *pi, t4_sge_eq_t *eq)
+t4_free_eq(struct adapter *sc, t4_sge_eq_t *eq)
 {
-	struct adapter *sc = pi->adapter;
+	ASSERT(!MUTEX_HELD(&eq->tse_lock));
+	ASSERT3S(eq->tse_flags & IQ_ENABLED, ==, 0);
 
 	if (eq->tse_flags & EQ_ALLOC_DEV) {
 		int rc = -t4_eth_eq_free(sc, sc->mbox, sc->pf, 0,
@@ -1938,7 +2026,7 @@ t4_free_txq(struct port_info *pi, struct sge_txq *txq)
 		txq->tx_dhdl = NULL;
 	}
 
-	t4_free_eq(pi, &txq->eq);
+	t4_free_eq(pi->adapter, &txq->eq);
 
 	bzero(txq, sizeof (*txq));
 }
@@ -2063,22 +2151,21 @@ alloc_tx_copybuffer(struct adapter *sc, size_t len,
 }
 
 /*
- * Fetch next valid (if any) response from adapter in IQ.  Returns `true` if
- * rsp_ctrl data read into `ctrl` has generation bit state matching IQ
- * expectation for a new entry.
+ * Return true if there is a pending entry ready to be processed,
+ * setting the ctrl pointer. Otherwise, return false.
  *
  * This does not advance cidx, which is left to a subsequent call to
  * t4_iq_next_entry().
  */
 static inline bool
-t4_get_new_rsp(const t4_sge_iq_t *iq, struct rsp_ctrl *ctrl)
+t4_iq_get_entry(const t4_sge_iq_t *iq, const struct rsp_ctrl **ctrl)
 {
 	(void) ddi_dma_sync(iq->tsi_desc_dhdl, 0, 0, DDI_DMA_SYNC_FORKERNEL);
 
-	*ctrl = *(struct rsp_ctrl *)
+	*ctrl = (const struct rsp_ctrl *)
 	    ((caddr_t)iq->tsi_cdesc + (iq->tsi_esize_bytes -
 	    sizeof (struct rsp_ctrl)));
-	return ((ctrl->u.type_gen & F_RSPD_GEN) == iq->tsi_gen);
+	return (((*ctrl)->u.type_gen & F_RSPD_GEN) == iq->tsi_gen);
 }
 
 /*
@@ -3519,37 +3606,20 @@ t4_tx_reclaim_credits(struct sge_txq *txq, uint16_t howmany,
 }
 
 static int
-t4_handle_cpl_msg(t4_sge_iq_t *iq, const struct rss_header *rss, mblk_t *mp)
+t4_handle_fw_cpl_msg(t4_sge_iq_t *iq, const struct rss_header *rss)
 {
 	const uint8_t opcode = rss->opcode;
 
-	DTRACE_PROBE4(t4__cpl_msg, t4_sge_iq_t *, iq, uint8_t, opcode,
-	    const struct rss_header *, rss, mblk_t *, mp);
+	DTRACE_PROBE3(t4__fw_cpl_msg, t4_sge_iq_t *, iq, uint8_t, opcode,
+	    const struct rss_header *, rss);
 
 	switch (opcode) {
 	case CPL_FW4_MSG:
 	case CPL_FW6_MSG:
-		ASSERT3P(mp, ==, NULL);
 		return (t4_handle_fw_msg(iq, rss));
-	case CPL_SGE_EGR_UPDATE:
-		ASSERT3P(mp, ==, NULL);
-		t4_sge_egr_update(iq, rss);
-		return (0);
-	case CPL_RX_PKT:
-		/*
-		 * Packet RX is expected to be handled in t4_process_rx_iq().
-		 * CPL messages of such a type should not make it here.
-		 */
-		cxgb_printf(iq->tsi_adapter->dip, CE_WARN,
-		    "unexpected unhandled CPL_RX_PKT msg");
-		freemsg(mp);
-		return (0);
 	default:
 		cxgb_printf(iq->tsi_adapter->dip, CE_WARN,
 		    "unhandled CPL opcode 0x%02x", opcode);
-		if (mp != NULL) {
-			freemsg(mp);
-		}
 		return (0);
 	}
 }
@@ -3568,7 +3638,7 @@ t4_handle_fw_msg(t4_sge_iq_t *iq, const struct rss_header *rss)
 	switch (msg_type) {
 	case FW_TYPE_RSSCPL:	/* also synonym for FW6_TYPE_RSSCPL */
 		rss2 = (const struct rss_header *)&cpl->data[0];
-		return (t4_handle_cpl_msg(iq, rss2, NULL));
+		return (t4_handle_fw_cpl_msg(iq, rss2));
 	case FW6_TYPE_CMD_RPL:
 		return (t4_handle_fw_rpl(sc, &cpl->data[0]));
 	default:
@@ -3670,8 +3740,6 @@ struct cxgbe_port_config_kstats {
 	kstat_named_t idx;
 	kstat_named_t rxq_count;
 	kstat_named_t txq_count;
-	kstat_named_t rxq_start;
-	kstat_named_t txq_start;
 	kstat_named_t controller;
 	kstat_named_t factory_mac_address;
 };
@@ -3717,16 +3785,12 @@ setup_port_config_kstats(struct port_info *pi)
 	KS_UINIT(idx);
 	KS_UINIT(rxq_count);
 	KS_UINIT(txq_count);
-	KS_UINIT(rxq_start);
-	KS_UINIT(txq_start);
 	KS_CINIT(controller);
 	KS_CINIT(factory_mac_address);
 
 	KS_U_SET(idx, pi->port_id);
 	KS_U_SET(rxq_count, pi->rxq_count);
 	KS_U_SET(txq_count, pi->txq_count);
-	KS_U_SET(rxq_start, pi->rxq_start);
-	KS_U_SET(txq_start, pi->txq_start);
 	KS_C_SET(controller, "%s%d", ddi_driver_name(pdip),
 	    ddi_get_instance(pdip));
 	KS_C_SET(factory_mac_address, "%02X%02X%02X%02X%02X%02X",
