@@ -1150,16 +1150,6 @@ zil_lwb_flush_vdevs_done(zio_t *zio)
 	ASSERT3S(lwb->lwb_state, ==, LWB_STATE_WRITE_DONE);
 	lwb->lwb_state = LWB_STATE_FLUSH_DONE;
 
-	if (zilog->zl_last_lwb_opened == lwb) {
-		/*
-		 * Remember the highest committed log sequence number
-		 * for ztest. We only update this value when all the log
-		 * writes succeeded, because ztest wants to ASSERT that
-		 * it got the whole log chain.
-		 */
-		zilog->zl_commit_lr_seq = zilog->zl_lr_seq;
-	}
-
 	/*
 	 * Everything this lwb's contents depend on is in or before its tx,
 	 * and the error handling below relies on this.
@@ -1180,6 +1170,19 @@ zil_lwb_flush_vdevs_done(zio_t *zio)
 		    dmu_tx_get_txg(tx));
 	} else if (zil_lwb_error_pending(zilog)) {
 		error = SET_ERROR(EIO);
+	}
+
+	if (zilog->zl_last_lwb_opened == lwb && error == 0) {
+		/*
+		 * Remember the highest committed log sequence number
+		 * for ztest, which ASSERTs that it got the whole log chain.
+		 * A failed lwb (this one, or an earlier one whose txg hasn't
+		 * synced) ends the on-disk chain, so don't update it then.
+		 * Use zl_filled_lr_seq, not zl_lr_seq: zil_lwb_commit() can
+		 * omit a record after assigning its seq.  This lwb is the
+		 * last one opened, so no record has been copied since its own.
+		 */
+		zilog->zl_commit_lr_seq = zilog->zl_filled_lr_seq;
 	}
 
 	while ((zcw = list_head(&lwb->lwb_waiters)) != NULL) {
@@ -1789,6 +1792,7 @@ cont:
 	}
 
 	lwb->lwb_nused += reclen + dnow;
+	zilog->zl_filled_lr_seq = lrcb->lrc_seq;
 
 	zil_lwb_add_txg(lwb, txg);
 

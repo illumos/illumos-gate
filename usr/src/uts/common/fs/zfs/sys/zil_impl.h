@@ -179,6 +179,7 @@ struct zilog {
 	lwb_t		*zl_last_lwb_opened; /* most recent lwb opened */
 	hrtime_t	zl_last_lwb_latency; /* zio latency of last lwb done */
 	uint64_t	zl_lr_seq;	/* on-disk log record sequence number */
+	uint64_t	zl_filled_lr_seq; /* last lr seq copied to an lwb */
 	uint64_t	zl_commit_lr_seq; /* last committed on-disk lr seq */
 	uint64_t	zl_lwb_error_txg; /* issue txg of last failed lwb */
 	uint64_t	zl_destroy_txg;	/* txg of last zil_destroy() */
