@@ -783,7 +783,8 @@ tests = ['rsend_001_pos', 'rsend_002_pos', 'rsend_003_pos', 'rsend_004_pos',
     'send-c_recv_dedup', 'send_encrypted_files', 'send_encrypted_freeobjects',
     'send_encrypted_hierarchy', 'send_encrypted_props',
     'send_encrypted_truncated_files', 'send_realloc_files',
-    'send_realloc_encrypted_files', 'send_holds',
+    'send_realloc_encrypted_files', 'send_holds', 'send_freeobjects',
+    'send_realloc_dnode_size', 'send_spill_block',
     'send_mixed_raw', 'send_raw_large_blocks', 'send-wDR_encrypted_zvol']
 tags = ['functional', 'rsend']
 

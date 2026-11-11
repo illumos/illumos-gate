@@ -14,6 +14,7 @@
 #
 # Copyright (c) 2017 by Lawrence Livermore National Security, LLC.
 # Copyright (c) 2018 Datto Inc.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
@@ -32,7 +33,7 @@
 # 3. Remove objects, set dnodesize=2k, and remount dataset so new objects
 #    overlap with recently recycled and formerly "normal" dnode slots get
 #    assigned to new objects
-# 4. Create an empty file and add xattrs to it to exercise reclaiming a
+# 4. Create an empty file and add ACL entries to it to exercise reclaiming a
 #    dnode that requires more than 1 slot for its bonus buffer (Zol #7433)
 # 5. Generate initial and incremental streams
 # 6. Verify initial and incremental streams can be received
@@ -90,10 +91,13 @@ log_must touch /$POOL/fs/attrs
 mk_files 200 262144 0 $POOL/fs
 log_must zfs snapshot $POOL/fs@c
 
-# 4. Create an empty file and add xattrs to it to exercise reclaiming a
-#    dnode that requires more than 1 slot for its bonus buffer (Zol #7433)
-log_must zfs set compression=on xattr=sa $POOL/fs
-log_must eval "python -c 'print \"a\" * 512' | attr -s bigval /$POOL/fs/attrs"
+# 4. Grow the system attributes of an empty file to exercise reclaiming a
+#    dnode that requires more than 1 slot for its bonus buffer (Zol #7433).
+#    Add 40 ACL entries (640 bytes), which are kept in the SAs.
+log_must zfs set compression=on $POOL/fs
+for i in {1..40}; do
+	log_must chmod A+user:$((1000 + i)):read_data:allow /$POOL/fs/attrs
+done
 log_must zfs snapshot $POOL/fs@d
 
 # 5. Generate initial and incremental streams

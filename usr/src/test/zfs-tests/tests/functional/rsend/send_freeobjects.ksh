@@ -13,6 +13,7 @@
 
 #
 # Copyright (c) 2017 by Lawrence Livermore National Security, LLC.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
@@ -40,33 +41,39 @@ log_assert "Verify FREEOBJECTS record frees sequential objects"
 
 sendds=sendfo
 recvds=recvfo
+
+function cleanup
+{
+	destroy_dataset $POOL/$sendds "-r"
+	destroy_dataset $POOL/$recvds "-r"
+}
+
+log_onexit cleanup
 f1=/$POOL/$sendds/f1
 f2=/$POOL/$sendds/f2
 f3=/$POOL/$sendds/f3
 
 #
-# We need to set xattr=sa and dnodesize=legacy to guarantee sequential
-# object numbers for this test. Otherwise, if we used directory-based
-# xattrs, SELinux extended attributes might consume intervening object
-# numbers.
+# We need dnodesize=legacy to guarantee sequential object numbers for this
+# test.
 #
-log_must zfs create -o xattr=sa -o dnodesize=legacy $POOL/$sendds
+log_must zfs create -o dnodesize=legacy $POOL/$sendds
 
 tries=100
-for ((i=0; i<$tries; i++)); do
+for ((i=0; i<tries; i++)); do
 	touch $f1 $f2 $f3
 	o1=$(ls -li $f1 | awk '{print $1}')
 	o2=$(ls -li $f2 | awk '{print $1}')
 	o3=$(ls -li $f3 | awk '{print $1}')
 
-	if [[ $o2 -ne $(( $o1 + 1 )) ]] || [[ $o3 -ne $(( $o2 + 1 )) ]]; then
+	if (( o2 != o1 + 1 )) || (( o3 != o2 + 1 )); then
 		rm -f $f1 $f2 $f3
 	else
 		break
 	fi
 done
 
-if [[ $i -eq $tries ]]; then
+if (( i == tries )); then
 	log_fail "Failed to create three sequential objects"
 fi
 
