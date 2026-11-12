@@ -23,6 +23,7 @@
  * Copyright (c) 1990 Mentat Inc.
  * Copyright 2017 OmniTI Computer Consulting, Inc. All rights reserved.
  * Copyright 2021 Joyent, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/types.h>
@@ -172,7 +173,7 @@ const in6_addr_t ipv6_solicited_node_mcast =
 #endif /* _BIG_ENDIAN */
 
 static boolean_t icmp_inbound_verify_v6(mblk_t *, icmp6_t *, ip_recv_attr_t *);
-static void	icmp_inbound_too_big_v6(icmp6_t *, ip_recv_attr_t *);
+static void	icmp_inbound_too_big_v6(mblk_t *, icmp6_t *, ip_recv_attr_t *);
 static void	icmp_pkt_v6(mblk_t *, void *, size_t, const in6_addr_t *,
     ip_recv_attr_t *);
 static void	icmp_redirect_v6(mblk_t *, ip6_t *, nd_redirect_t *,
@@ -369,27 +370,23 @@ icmp_inbound_v6(mblk_t *mp, ip_recv_attr_t *ira)
 	}
 
 	/*
-	 * ICMP error or redirect packet. Make sure we have enough of
-	 * the header and that db_ref == 1 since we might end up modifying
-	 * the packet.
+	 * ICMP error or redirect packet. Unless we're under severe memory
+	 * pressure, we should copy a fully-pulled-up, single-mblk version of
+	 * this packet and move forward with that copy since we might end up
+	 * modifying the packet.
 	 */
-	if (mp->b_cont != NULL) {
-		if (ip_pullup(mp, -1, ira) == NULL) {
-			BUMP_MIB(ill->ill_ip_mib, ipIfStatsInDiscards);
-			ip_drop_input("ipIfStatsInDiscards - ip_pullup",
-			    mp, ill);
-			freemsg(mp);
-			return (mp_ret);
-		}
-	}
-
-	if (mp->b_datap->db_ref > 1) {
+	if (mp->b_cont != NULL || mp->b_datap->db_ref > 1) {
 		mblk_t	*mp1;
 
-		mp1 = copymsg(mp);
+		/* NOTE: ip_pullup() does this also: l2src MUST be in ira. */
+		if (!(ira->ira_flags & IRAF_L2SRC_SET) != 0)
+			ip_setl2src(mp, ira, ira->ira_ill);
+
+		mp1 = msgpullup(mp, -1);
 		if (mp1 == NULL) {
 			BUMP_MIB(ill->ill_ip_mib, ipIfStatsInDiscards);
-			ip_drop_input("ipIfStatsInDiscards - copymsg", mp, ill);
+			ip_drop_input("ipIfStatsInDiscards - msgpullup", mp,
+			    ill);
 			freemsg(mp);
 			return (mp_ret);
 		}
@@ -414,7 +411,7 @@ icmp_inbound_v6(mblk_t *mp, ip_recv_attr_t *ira)
 		break;
 	case ICMP6_PACKET_TOO_BIG:
 		/* Update DCE and adjust MTU is icmp header if needed */
-		icmp_inbound_too_big_v6(icmp6, ira);
+		icmp_inbound_too_big_v6(mp, icmp6, ira);
 		/* FALLTHROUGH */
 	default:
 		icmp_inbound_error_fanout_v6(mp, icmp6, ira);
@@ -670,7 +667,7 @@ truncated:
  * should pass to the matching ULP after this returns.
  */
 static void
-icmp_inbound_too_big_v6(icmp6_t *icmp6, ip_recv_attr_t *ira)
+icmp_inbound_too_big_v6(mblk_t *mp, icmp6_t *icmp6, ip_recv_attr_t *ira)
 {
 	uint32_t	mtu;
 	dce_t		*dce;
@@ -682,7 +679,7 @@ icmp_inbound_too_big_v6(icmp6_t *icmp6, ip_recv_attr_t *ira)
 
 	/* Caller has already pulled up everything. */
 	ip6h = (ip6_t *)&icmp6[1];
-	final_dst = ip_get_dst_v6(ip6h, NULL, NULL);
+	final_dst = ip_get_dst_v6(ip6h, mp, NULL);
 
 	mtu = ntohl(icmp6->icmp6_mtu);
 	if (mtu < IPV6_MIN_MTU) {
@@ -3795,6 +3792,7 @@ pluck_out_dst(const mblk_t *mp, uint8_t *whereptr, in6_addr_t oldrv)
 	in6_addr_t *ap, rv = oldrv;
 
 	rt0 = (ip6_rthdr0_t *)whereptr;
+
 	if (rt0->ip6r0_type != 0 && rt0->ip6r0_type != 2) {
 		DTRACE_PROBE2(pluck_out_dst_unknown_type, mblk_t *, mp,
 		    uint8_t *, whereptr);
@@ -3803,16 +3801,23 @@ pluck_out_dst(const mblk_t *mp, uint8_t *whereptr, in6_addr_t oldrv)
 	segleft = rt0->ip6r0_segleft;
 	numaddr = rt0->ip6r0_len / 2;
 
+	/*
+	 * We bail and return oldrv if any of these occur:
+	 *
+	 * 1.)  An odd extension length, which can't be true for 16-byte IPv6
+	 *	addresses and length in units of 8 bytes.
+	 *
+	 * 2.)  The routing header isn't contiguous in this single mblk, which
+	 *	could indicate malicious fragmentation or a too-large segleft
+	 *	value vs. what is received, or a missing pullup before we reach
+	 *	here.
+	 *
+	 * In practice, we've only seen this on forwarded packets that get
+	 * squeezed through an outbound tunnel enforcing IPsec Tunnel Mode.
+	 */
 	if ((rt0->ip6r0_len & 0x1) ||
-	    (mp != NULL && whereptr + (rt0->ip6r0_len + 1) * 8 > mp->b_wptr) ||
+	    (whereptr + (rt0->ip6r0_len + 1) * 8 > mp->b_wptr) ||
 	    (segleft > rt0->ip6r0_len / 2)) {
-		/*
-		 * Corrupt packet.  Either the routing header length is odd
-		 * (can't happen) or mismatched compared to the packet, or the
-		 * number of addresses is.  Return what we can.  This will
-		 * only be a problem on forwarded packets that get squeezed
-		 * through an outbound tunnel enforcing IPsec Tunnel Mode.
-		 */
 		DTRACE_PROBE2(pluck_out_dst_badpkt, mblk_t *, mp, uint8_t *,
 		    whereptr);
 		return (rv);
@@ -3830,46 +3835,38 @@ pluck_out_dst(const mblk_t *mp, uint8_t *whereptr, in6_addr_t oldrv)
  * Walk through the options to see if there is a routing header.
  * If present get the destination which is the last address of
  * the option.
- * mp needs to be provided in cases when the extension headers might span
- * b_cont; mp is never modified by this function.
+ *
+ * mp is never modified by this function.
  */
 in6_addr_t
 ip_get_dst_v6(ip6_t *ip6h, const mblk_t *mp, boolean_t *is_fragment)
 {
 	const mblk_t *current_mp = mp;
-	uint8_t nexthdr;
-	uint8_t *whereptr;
-	int ehdrlen;
-	in6_addr_t rv;
+	uint8_t *whereptr = (uint8_t *)ip6h;
+	int ehdrlen = sizeof (ip6_t);
+	in6_addr_t rv = ip6h->ip6_dst;
+	uint8_t nexthdr = ip6h->ip6_nxt;
 
-	whereptr = (uint8_t *)ip6h;
-	ehdrlen = sizeof (ip6_t);
+	/* Caller must at least have the IPv6 base header in the first mblk. */
+	ASSERT(mp != NULL);
+	ASSERT(mp->b_rptr <= whereptr && mp->b_wptr >= whereptr + ehdrlen);
 
-	/* We assume at least the IPv6 base header is within one mblk. */
-	ASSERT(mp == NULL ||
-	    (mp->b_rptr <= whereptr && mp->b_wptr >= whereptr + ehdrlen));
-
-	rv = ip6h->ip6_dst;
-	nexthdr = ip6h->ip6_nxt;
 	if (is_fragment != NULL)
 		*is_fragment = B_FALSE;
 
 	/*
-	 * We also assume (thanks to ipsec_tun_outbound()'s pullup) that
-	 * no extension headers will be split across mblks.
+	 * Malicious packets may test this section, proceed with caution.
+	 *
+	 * NOTE: If this loop never executes, we have everything we need in
+	 * the IPv6 base header, guaranteed by the caller.
 	 */
-
 	while (nexthdr == IPPROTO_HOPOPTS || nexthdr == IPPROTO_DSTOPTS ||
 	    nexthdr == IPPROTO_ROUTING) {
-		if (nexthdr == IPPROTO_ROUTING)
-			rv = pluck_out_dst(current_mp, whereptr, rv);
-
 		/*
 		 * All IPv6 extension headers have the next-header in byte
-		 * 0, and the (length - 8) in 8-byte-words.
+		 * 0, and the (length - 8) in 8-byte-words in byte 1.
 		 */
-		while (current_mp != NULL &&
-		    whereptr + ehdrlen >= current_mp->b_wptr) {
+		while (whereptr + ehdrlen >= current_mp->b_wptr) {
 			ehdrlen -= (current_mp->b_wptr - whereptr);
 			current_mp = current_mp->b_cont;
 			if (current_mp == NULL) {
@@ -3880,10 +3877,25 @@ ip_get_dst_v6(ip6_t *ip6h, const mblk_t *mp, boolean_t *is_fragment)
 			}
 			whereptr = current_mp->b_rptr;
 		}
+
+		/* We're now pointing to the actual next header. */
 		whereptr += ehdrlen;
 
+		/*
+		 * This call can cope with malicious packets or malformed
+		 * routing headers by simply returning passed-in rv.
+		 */
+		if (nexthdr == IPPROTO_ROUTING)
+			rv = pluck_out_dst(current_mp, whereptr, rv);
+
+		if (whereptr + 2 > current_mp->b_wptr) {
+			/* Split first two bytes of extension header! */
+			DTRACE_PROBE3(ip_get_dst_v6_splitbytes, mblk_t *,
+			    mp, mblk_t *, current_mp, ip6_t *, ip6h);
+			goto done;
+		}
+
 		nexthdr = *whereptr;
-		ASSERT(current_mp == NULL || whereptr + 1 < current_mp->b_wptr);
 		ehdrlen = (*(whereptr + 1) + 1) * 8;
 	}
 
