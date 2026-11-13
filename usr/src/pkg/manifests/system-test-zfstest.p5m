@@ -2894,6 +2894,11 @@ file path=opt/zfs-tests/tests/functional/removal/removal_remap_deadlists \
 file path=opt/zfs-tests/tests/functional/removal/removal_reservation mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_resume_export mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_sanity mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_scrub_after_replace \
+    mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_spare_damage mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_split_resilver \
+    mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_add mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_create_fs \
     mode=0555
@@ -2907,6 +2912,8 @@ file path=opt/zfs-tests/tests/functional/removal/removal_with_send mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_send_recv \
     mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_snapshot mode=0555
+file path=opt/zfs-tests/tests/functional/removal/removal_with_split_damage \
+    mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_write mode=0555
 file path=opt/zfs-tests/tests/functional/removal/removal_with_zdb mode=0555
 file path=opt/zfs-tests/tests/functional/removal/remove_attach_mirror mode=0555
