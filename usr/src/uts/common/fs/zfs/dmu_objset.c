@@ -778,10 +778,44 @@ dmu_objset_hold(const char *name, void *tag, objset_t **osp)
 	return (dmu_objset_hold_flags(name, DS_HOLD_FLAG_NONE, tag, osp));
 }
 
+/*
+ * Hold an objset for decryption without checking its MACs. Use this only to
+ * read the objset, e.g. to inspect one whose MACs may be bad; a holder that
+ * may dirty the objset must use dmu_objset_hold_decrypt().
+ */
+int
+dmu_objset_hold_decrypt_unauthenticated(const char *name, void *tag,
+    objset_t **osp)
+{
+	return (dmu_objset_hold_flags(name, DS_HOLD_FLAG_DECRYPT, tag, osp));
+}
+
+/*
+ * Hold an objset for decryption and check its MACs. Holders that may dirty
+ * the objset must use this, so that they don't "launder" a bad MAC: the next
+ * write would compute new, valid MACs over metadata that may have been
+ * tampered with.
+ */
 int
 dmu_objset_hold_decrypt(const char *name, void *tag, objset_t **osp)
 {
-	return (dmu_objset_hold_flags(name, DS_HOLD_FLAG_DECRYPT, tag, osp));
+	int err = dmu_objset_hold_decrypt_unauthenticated(name, tag, osp);
+	if (err != 0)
+		return (err);
+
+	/*
+	 * A receive that owns an encrypted dataset may be writing its objset
+	 * raw, so its MACs can't be checked yet. It's busy, as
+	 * dmu_objset_own() would report.
+	 */
+	if ((*osp)->os_encrypted && dmu_objset_is_receiving(*osp))
+		err = SET_ERROR(EBUSY);
+	else
+		err = dmu_objset_authenticate(*osp);
+	if (err != 0)
+		dmu_objset_rele_decrypt(*osp, tag);
+
+	return (err);
 }
 
 /* ARGSUSED */
@@ -1480,7 +1514,7 @@ dmu_objset_remap_indirects(const char *fsname)
 	uint64_t remap_start_txg;
 	dsl_dir_t *dd;
 
-	error = dmu_objset_hold(fsname, FTAG, &os);
+	error = dmu_objset_hold_decrypt(fsname, FTAG, &os);
 	if (error != 0) {
 		return (error);
 	}
@@ -1488,12 +1522,12 @@ dmu_objset_remap_indirects(const char *fsname)
 
 	if (!spa_feature_is_enabled(dmu_objset_spa(os),
 	    SPA_FEATURE_OBSOLETE_COUNTS)) {
-		dmu_objset_rele(os, FTAG);
+		dmu_objset_rele_decrypt(os, FTAG);
 		return (SET_ERROR(ENOTSUP));
 	}
 
 	if (dsl_dataset_is_snapshot(dmu_objset_ds(os))) {
-		dmu_objset_rele(os, FTAG);
+		dmu_objset_rele_decrypt(os, FTAG);
 		return (SET_ERROR(EINVAL));
 	}
 
@@ -1502,7 +1536,7 @@ dmu_objset_remap_indirects(const char *fsname)
 	 */
 	last_removed_txg = spa_get_last_removal_txg(dmu_objset_spa(os));
 	if (last_removed_txg == -1ULL) {
-		dmu_objset_rele(os, FTAG);
+		dmu_objset_rele_decrypt(os, FTAG);
 		return (0);
 	}
 
@@ -1515,7 +1549,7 @@ dmu_objset_remap_indirects(const char *fsname)
 		    dd->dd_object, DD_FIELD_LAST_REMAP_TXG,
 		    sizeof (last_remap_txg), 1, &last_remap_txg) == 0 &&
 		    last_remap_txg > last_removed_txg) {
-			dmu_objset_rele(os, FTAG);
+			dmu_objset_rele_decrypt(os, FTAG);
 			return (0);
 		}
 	}
@@ -1535,7 +1569,7 @@ dmu_objset_remap_indirects(const char *fsname)
 	}
 
 	dsl_dataset_long_rele(dmu_objset_ds(os), FTAG);
-	dsl_dataset_rele(dmu_objset_ds(os), FTAG);
+	dsl_dataset_rele_flags(dmu_objset_ds(os), DS_HOLD_FLAG_DECRYPT, FTAG);
 
 	return (error);
 }
@@ -1791,6 +1825,14 @@ dmu_objset_sync(objset_t *os, zio_t *pio, dmu_tx_t *tx)
 	    ZB_ROOT_OBJECT, ZB_ROOT_LEVEL, ZB_ROOT_BLKID);
 	if (os->os_encrypted)
 		dmu_objset_phys_write_begin(os);
+
+	/*
+	 * A non-raw write computes new MACs, so the old MACs must have been
+	 * checked.
+	 */
+	ASSERT(!os->os_encrypted || os->os_raw_receive ||
+	    os->os_next_write_raw[tx->tx_txg & TXG_MASK] ||
+	    os->os_authenticated);
 	arc_release(os->os_phys_buf, &os->os_phys_buf);
 
 	dmu_write_policy(os, NULL, 0, 0, &zp);

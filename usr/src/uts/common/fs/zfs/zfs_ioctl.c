@@ -1926,7 +1926,8 @@ zfs_ioc_obj_to_path(zfs_cmd_t *zc)
 	int error;
 
 	/* XXX reading from objset not owned */
-	if ((error = dmu_objset_hold_decrypt(zc->zc_name, FTAG, &os)) != 0)
+	if ((error = dmu_objset_hold_decrypt_unauthenticated(zc->zc_name, FTAG,
+	    &os)) != 0)
 		return (error);
 	if (dmu_objset_type(os) != DMU_OST_ZFS) {
 		dmu_objset_rele_decrypt(os, FTAG);
@@ -1955,7 +1956,8 @@ zfs_ioc_obj_to_stats(zfs_cmd_t *zc)
 	int error;
 
 	/* XXX reading from objset not owned */
-	if ((error = dmu_objset_hold_decrypt(zc->zc_name, FTAG, &os)) != 0)
+	if ((error = dmu_objset_hold_decrypt_unauthenticated(zc->zc_name, FTAG,
+	    &os)) != 0)
 		return (error);
 	if (dmu_objset_type(os) != DMU_OST_ZFS) {
 		dmu_objset_rele_decrypt(os, FTAG);
@@ -5737,7 +5739,7 @@ zfs_ioc_id_quota_upgrade(zfs_cmd_t *zc)
 	objset_t *os;
 	int error;
 
-	error = dmu_objset_hold(zc->zc_name, FTAG, &os);
+	error = dmu_objset_hold_decrypt(zc->zc_name, FTAG, &os);
 	if (error != 0)
 		return (error);
 
@@ -5762,7 +5764,7 @@ zfs_ioc_id_quota_upgrade(zfs_cmd_t *zc)
 		dsl_pool_rele(dmu_objset_pool(os), FTAG);
 	}
 
-	dsl_dataset_rele(dmu_objset_ds(os), FTAG);
+	dsl_dataset_rele_flags(dmu_objset_ds(os), DS_HOLD_FLAG_DECRYPT, FTAG);
 
 	return (error);
 }

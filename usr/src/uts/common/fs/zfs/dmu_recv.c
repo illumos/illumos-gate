@@ -2591,6 +2591,17 @@ dmu_recv_stream(dmu_recv_cookie_t *drc, vnode_t *vp, offset_t *voffp,
 		drc->drc_guid_to_ds_map = rwa.guid_to_ds_map;
 	}
 
+	/*
+	 * The objset was obtained in syncing context, so its MACs haven't
+	 * been checked. A non-raw receive writes the objset with new MACs,
+	 * so check them now.
+	 */
+	if (ra.os->os_encrypted && !drc->drc_raw) {
+		err = dmu_objset_authenticate(ra.os);
+		if (err != 0)
+			goto out;
+	}
+
 	uint32_t payloadlen = drc->drc_drr_begin->drr_payloadlen;
 	void *payload = NULL;
 	if (payloadlen != 0)

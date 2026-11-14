@@ -3189,6 +3189,7 @@ zil_free(zilog_t *zilog)
 
 	ASSERT0(zilog->zl_suspend);
 	ASSERT0(zilog->zl_suspending);
+	ASSERT0(zilog->zl_suspended);
 
 	ASSERT(list_is_empty(&zilog->zl_lwb_list));
 	list_destroy(&zilog->zl_lwb_list);
@@ -3311,8 +3312,8 @@ static char *suspend_tag = "zil suspending";
  * very little gain.
  *
  * if cookiep == NULL, this does both the suspend & resume.
- * Otherwise, it returns with the dataset "long held", and the cookie
- * should be passed into zil_resume().
+ * Otherwise, on success it returns with the dataset "long held", and the
+ * cookie should be passed into zil_resume().
  */
 int
 zil_suspend(const char *osname, void **cookiep)
@@ -3343,7 +3344,7 @@ zil_suspend(const char *osname, void **cookiep)
 	 * for the suspend because it's already suspended, or there's no ZIL.
 	 */
 	if (cookiep == NULL && !zilog->zl_suspending &&
-	    (zilog->zl_suspend > 0 || BP_IS_HOLE(&zh->zh_log))) {
+	    (zilog->zl_suspended || BP_IS_HOLE(&zh->zh_log))) {
 		mutex_exit(&zilog->zl_lock);
 		dmu_objset_rele(os, suspend_tag);
 		return (0);
@@ -3354,33 +3355,26 @@ zil_suspend(const char *osname, void **cookiep)
 
 	zilog->zl_suspend++;
 
-	if (zilog->zl_suspend > 1) {
-		/*
-		 * Someone else is already suspending it.
-		 * Just wait for them to finish.
-		 */
+	/*
+	 * If someone else is suspending it, wait for them to finish. If
+	 * they failed, e.g. because the objset failed authentication, the
+	 * log still has to be emptied, so suspend it ourselves.
+	 */
+	while (zilog->zl_suspending)
+		cv_wait(&zilog->zl_cv_suspend, &zilog->zl_lock);
 
-		while (zilog->zl_suspending)
-			cv_wait(&zilog->zl_cv_suspend, &zilog->zl_lock);
+	/*
+	 * There's nothing to clean up if another suspend emptied the log,
+	 * or if there is no pointer to an on-disk block, i.e. this ZIL
+	 * isn't active (e.g. filesystem not mounted).
+	 */
+	if (zilog->zl_suspended || BP_IS_HOLE(&zh->zh_log)) {
+		zilog->zl_suspended = B_TRUE;
 		mutex_exit(&zilog->zl_lock);
-
 		if (cookiep == NULL)
 			zil_resume(os);
 		else
 			*cookiep = os;
-		return (0);
-	}
-
-	/*
-	 * If there is no pointer to an on-disk block, this ZIL must not
-	 * be active (e.g. filesystem not mounted), so there's nothing
-	 * to clean up.
-	 */
-	if (BP_IS_HOLE(&zh->zh_log)) {
-		ASSERT(cookiep != NULL); /* fast path already handled */
-
-		*cookiep = os;
-		mutex_exit(&zilog->zl_lock);
 		return (0);
 	}
 
@@ -3403,38 +3397,47 @@ zil_suspend(const char *osname, void **cookiep)
 	mutex_exit(&zilog->zl_lock);
 
 	/*
-	 * We need to use zil_commit_impl to ensure we wait for all
-	 * LWB_STATE_OPENED and LWB_STATE_ISSUED lwb's to be committed
-	 * to disk before proceeding. If we used zil_commit instead, it
-	 * would just call txg_wait_synced(), because zl_suspend is set.
-	 * txg_wait_synced() doesn't wait for these lwb's to be
-	 * LWB_STATE_FLUSH_DONE before returning.
+	 * Committing and destroying the log dirties the objset, which may
+	 * not be owned, so its MACs must be checked first.
 	 */
-	zil_commit_impl(zilog, 0);
+	error = dmu_objset_authenticate(os);
 
-	/*
-	 * Now that we've ensured all lwb's are LWB_STATE_DONE,
-	 * txg_wait_synced() will be called from within zil_destroy(),
-	 * which will ensure the data from the zilog has migrated to the
-	 * main pool before it returns.
-	 */
-	txg_wait_synced(zilog->zl_dmu_pool, 0);
+	if (error == 0) {
+		/*
+		 * We need to use zil_commit_impl to ensure we wait for all
+		 * LWB_STATE_OPENED and LWB_STATE_ISSUED lwb's to be committed
+		 * to disk before proceeding. If we used zil_commit instead, it
+		 * would just call txg_wait_synced(), because zl_suspend is
+		 * set. txg_wait_synced() doesn't wait for these lwb's to be
+		 * LWB_STATE_FLUSH_DONE before returning.
+		 */
+		zil_commit_impl(zilog, 0);
 
-	zil_destroy(zilog, B_FALSE);
+		/*
+		 * Now that we've ensured all lwb's are LWB_STATE_DONE,
+		 * txg_wait_synced() will be called from within zil_destroy(),
+		 * which will ensure the data from the zilog has migrated to
+		 * the main pool before it returns.
+		 */
+		txg_wait_synced(zilog->zl_dmu_pool, 0);
+
+		zil_destroy(zilog, B_FALSE);
+	}
 
 	mutex_enter(&zilog->zl_lock);
 	zilog->zl_suspending = B_FALSE;
+	zilog->zl_suspended = (error == 0);
 	cv_broadcast(&zilog->zl_cv_suspend);
 	mutex_exit(&zilog->zl_lock);
 
 	if (os->os_encrypted)
 		dsl_dataset_remove_key_mapping(dmu_objset_ds(os));
 
-	if (cookiep == NULL)
+	if (cookiep == NULL || error != 0)
 		zil_resume(os);
 	else
 		*cookiep = os;
-	return (0);
+	return (error);
 }
 
 void
@@ -3445,7 +3448,8 @@ zil_resume(void *cookie)
 
 	mutex_enter(&zilog->zl_lock);
 	ASSERT(zilog->zl_suspend != 0);
-	zilog->zl_suspend--;
+	if (--zilog->zl_suspend == 0)
+		zilog->zl_suspended = B_FALSE;
 	mutex_exit(&zilog->zl_lock);
 	dsl_dataset_long_rele(dmu_objset_ds(os), suspend_tag);
 	dsl_dataset_rele(dmu_objset_ds(os), suspend_tag);
@@ -3923,6 +3927,9 @@ zil_reset(const char *osname, void *arg)
 	int error;
 
 	error = zil_suspend(osname, NULL);
+	/* EIO means the objset failed authentication or couldn't be read. */
+	if (error == EIO)
+		return (SET_ERROR(EIO));
 	if (error != 0)
 		return (SET_ERROR(EEXIST));
 	return (0);
