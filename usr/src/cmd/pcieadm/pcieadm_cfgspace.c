@@ -908,6 +908,14 @@ pcieadm_cfgspace_print_table(pcieadm_cfgspace_walk_t *walkp,
 }
 
 /*
+ * Generic reserved regdef to use for a register that currently has no bits
+ * defined.
+ */
+static const pcieadm_regdef_t pcieadm_regdef_rsvd[] = {
+	{ -1, -1, NULL }
+};
+
+/*
  * Config Space Header Table Definitions
  */
 static const pcieadm_regdef_t pcieadm_regdef_command[] = {
@@ -1526,7 +1534,7 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_linkcap[] = {
 	    "256-512ns", "512ns-1us", "1-2us", "2-4us", ">4us" } } },
 	{ 15, 17, "l1lat", "L1 Exit Latency", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "<1us", "1-2us", "2-4us", "4-8us",
-	    "8-16us", "16-32us" "32-64us", ">64us" } } },
+	    "8-16us", "16-32us", "32-64us", ">64us" } } },
 	{ 18, 18, "clockpm", "Clock Power Management", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 19, 19, "supdown", "Surprise Down Error Reporting", PRDV_STRVAL,
@@ -4719,6 +4727,78 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_32g[] = {
 };
 
 /*
+ * Physical Layer 64.0 GT/s Extended Capability.
+ */
+static const pcieadm_regdef_t pcieadm_regdef_64g_sts[] = {
+	{ 0, 0, "eqcomp", "Equalization 64.0 GT/s Complete", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "incomplete", "complete" } } },
+	{ 1, 1, "eqp1", "Equalization 64.0 GT/s Phase 1", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "incomplete", "complete" } } },
+	{ 2, 2, "eqp2", "Equalization 64.0 GT/s Phase 2", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "incomplete", "complete" } } },
+	{ 3, 3, "eqp3", "Equalization 64.0 GT/s Phase 3", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "incomplete", "complete" } } },
+	{ 4, 4, "req", "Link Equalization Request 64.0 GT/s", PRDV_HEX },
+	{ 5, 5, "txpre", "Transmitter Precoding", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 6, 6, "prereq", "Transmitter Precoding Request", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 7, 7, "noeqrx", "No Equalization Needed Received", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_64g_eq[] = {
+	{ 0, 3, "dstxpre", "Downstream Port 64.0 GT/s Transmitter Preset",
+	    PRDV_HEX },
+	{ 4, 7, "ustxpre", "Upstream Port 64.0 GT/s Transmitter Preset",
+	    PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static void
+pcieadm_cfgspace_print_64geq(pcieadm_cfgspace_walk_t *walkp,
+    const pcieadm_cfgspace_print_t *print, const void *arg)
+{
+	if (walkp->pcw_nlanes == 0) {
+		warnx("failed to capture lane count, but somehow have "
+		    "Physical Layer 64.0 GT/s cap");
+		return;
+	}
+
+	for (uint_t i = 0; i < walkp->pcw_nlanes; i++) {
+		char eqshort[64], eqhuman[128];
+		pcieadm_cfgspace_print_t p;
+
+		(void) snprintf(eqshort, sizeof (eqshort), "lane%u", i);
+		(void) snprintf(eqhuman, sizeof (eqhuman), "Lane %u EQ Control",
+		    i);
+		p.pcp_off = print->pcp_off + i * 1;
+		p.pcp_len = 1;
+		p.pcp_short = eqshort;
+		p.pcp_human = eqhuman;
+		p.pcp_print = pcieadm_cfgspace_print_regdef;
+		p.pcp_arg = pcieadm_regdef_64g_eq;
+
+		p.pcp_print(walkp, &p, p.pcp_arg);
+	}
+}
+
+static const pcieadm_cfgspace_print_t pcieadm_cap_64g[] = {
+	{ 0x0, 4, "caphdr", "Capability Header",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pcie_caphdr },
+	{ 0x4, 4, "cap", "64.0 GT/s Capabilities",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_rsvd },
+	{ 0x8, 4, "ctl", "64.0 GT/s Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_rsvd },
+	{ 0xc, 4, "sts", "64.0 GT/s Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_64g_sts },
+	{ 0x10, 1, "eqctl", "64.0 GT/s EQ Control",
+	    pcieadm_cfgspace_print_64geq },
+	{ -1, -1, NULL }
+};
+
+/*
  * Native PCIe Enclosure Management
  */
 static const pcieadm_regdef_t pcieadm_regdef_npem_cap[] = {
@@ -5016,6 +5096,529 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_doe[] = {
 	{ -1, -1, NULL }
 };
 
+/*
+ * Device 3 Extended Capability
+ */
+static const pcieadm_regdef_t pcieadm_regdef_dev3_cap[] = {
+	{ 0, 0, "dmwr", "DMWr Request Routing", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 1, 1, "tag14comp", "14-bit Tag Completer", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 2, 2, "tag14req", "14-bit Tag Requester", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 3, 3, "l0p", "L0p", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 4, 6, "pl0plat", "Port L0p Exit Latency", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "<1us", "1-2us", "2-4us", "4-8us",
+	    "8-16us", "16-32us", "32-64us", ">64us" } } },
+	{ 7, 9, "rl0plat", "Retimer L0p Exit Latency", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "<1us", "1-2us", "2-4us", "4-8us",
+	    "8-16us", "16-32us", "32-64us", ">64us" } } },
+	{ 10, 10, "uiomemcomp", "UIO Mem RdWr Completer", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 11, 11, "uiomemreq", "UIO Mem RdWr Requester", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 12, 14, "oche", "OHC-E Support", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not indicated", "OHC-E1",
+	    "OHC-E1, -E2", "OHC-E1, -E2, -E4", "OHC-Ex forwarding", NULL, NULL,
+	    "unsupported" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_dev3_ctl[] = {
+	{ 0, 0, "dmwr", "DMWr Requester", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 1, 1, "dmwrep", "DMWr Egress", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unblocked", "blocked" } } },
+	{ 2, 2, "tag14req", "14-bit Tag Requester", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 3, 3, "l0p", "L0p", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 4, 6, "targwidth", "L0p Target Link Width", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "0x1", "0x2", "0x4", "0x8", "0x10",
+	    NULL, NULL, "dynamic" } } },
+	{ 7, 7, "uiomemreq", "UIO Mem RdWr Requester", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 8, 8, "uiobound", "UIO Request Boundary", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "256", "4096" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_dev3_sts[] = {
+	{ 0, 2, "width", "Initial Link Width", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "0x1", "0x2", "0x4",
+	    "0x8", "0x10" } } },
+	{ 3, 3, "segcap", "Segment Captured", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 4, 4, "rl0p", "Remote L0p", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_cfgspace_print_t pcieadm_cap_dev3[] = {
+	{ 0x0, 4, "caphdr", "Capability Header", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_pcie_caphdr },
+	{ 0x4, 4, "cap", "Device 3 Capabilities", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_dev3_cap },
+	{ 0x8, 4, "ctl", "Device 3 Control", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_dev3_ctl },
+	{ 0xc, 4, "sts", "Device 3 Status", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_dev3_sts },
+	{ -1, -1, NULL }
+};
+
+/*
+ * Flit Error Injection Extended Capability
+ */
+static const pcieadm_regdef_t pcieadm_regdef_flterr_fctl1[] = {
+	{ 0, 0, "en", "Flit Error Injection", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 1, 1, "injtx", "Inject Errors on Transmitted Flits", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 2, 2, "injrx", "Inject Errors on Received Flits", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 3, 15, "rate", "Flit Error Injection Data Rate", PRDV_BITFIELD,
+	    .prd_val = { .prdv_strval = { [0] = "2.5 GT/s", [1] = "5.0 GT/s",
+	    [2] = "8.0 GT/s", [3] = "16.0 GT/s", [4] = "32.0 GT/s",
+	    [5] = "64.0 GT/s", [6] = "128 GT/s" } } },
+	{ 16, 20, "nerrs", "Number of Errors Injected", PRDV_HEX},
+	{ 21, 28, "space", "Spacing Between Injected Errors", PRDV_HEX },
+	{ 29, 31, "ftype", "Injection on Flit Type", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "any", "non-idle", "payload", "nop",
+	    "idle", "consecutive payload-sequence",
+	    "consecutive payload-payload" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_flterr_fctl2[] = {
+	{ 0, 2, "consec", "Consecutive Error Injection", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "none", "1", "2", "3", "4", "5", "6",
+	    "random 7-15" } } },
+	{ 3, 4, "etype", "Error Type Being Injected", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "random", "FEC-correctable (1 group)",
+	    "FEC-correctable (all groups)", "FEC-Uncorrectable", } } },
+	{ 5, 11, "offset", "Error Offset within Flit", PRDV_HEX },
+	{ 12, 19, "mag", "Error Magnitude", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_flterr_fsts[] = {
+	{ 0, 1, "txsts", "Flit Error Tx Injection Status", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 2, 3, "rxsts", "Flit Error Rx Injection Status", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_flterr_osctl1[] = {
+	{ 0, 0, "en", "Ordered Sets Error Injection", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 1, 1, "injtx", "Inject Errors on Transmitted Ordered Sets",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "disabled",
+	    "enabled" } } },
+	{ 2, 2, "injrx", "Inject Errors on Received Ordered Sets", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 3, 7, "nerrs", "Number of Errors Injected", PRDV_HEX},
+	{ 8, 15, "space", "Spacing Between Injected Errors", PRDV_HEX },
+	{ 16, 16, "ts0", "Inject Error on TS0 OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 17, 17, "ts1", "Inject Error on TS1 OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 18, 18, "ts2", "Inject Error on TS2 OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 19, 19, "skp", "Inject Error on SKP OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 20, 20, "eieos", "Inject Error on EIEOS OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 21, 21, "eios", "Inject Error on EIOS OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 22, 22, "sds", "Inject Error on SDS OS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 23, 23, "poll", "Inject Error in Polling State", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 24, 24, "cfg", "Inject Error in Configuration State", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 25, 25, "l0", "Inject Error in L0 State", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 26, 26, "recov", "Inject Error in non-EQ Recovery State", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 27, 27, "receq01", "Inject Error in Recovery.Eq Phase 0 and 1",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "disabled",
+	    "enabled" } } },
+	{ 28, 28, "receq2", "Inject Error in Recovery.Eq Phase 2", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 29, 29, "receq3", "Inject Error in Recovery.Eq Phase 3", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_flterr_osctl2[] = {
+	{ 0, 15, "bytes", "Error Injection Bytes", PRDV_HEX },
+	{ 16, 31, "lanes", "Lane Number for Error Injection", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_flterr_txsts[] = {
+	{ 0, 1, "ts0", "Tx Injection Status TS0", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 2, 3, "ts1", "Tx Injection Status TS1", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 4, 5, "ts2", "Tx Injection Status TS2", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 6, 7, "skp", "Tx Injection Status SKP", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 8, 9, "eieos", "Tx Injection Status EIEOS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 10, 11, "eios", "Tx Injection Status EIOS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 12, 13, "sds", "Tx Injection Status SDS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 14, 15, "poll", "Tx Injection Status Polling", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 16, 17, "cfg", "Tx Injection Status Configuration", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 18, 19, "l0", "Tx Injection Status L0", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 20, 21, "recov", "Tx Injection Status non-EQ Recovery", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 22, 23, "receq01", "Tx Injection Status Recovery.Eq Phase 0 and 1",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not injected",
+	    "in-progress", "completed", "error" } } },
+	{ 24, 25, "receq2", "Tx Injection Status Recovery.Eq Phase 2",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not injected",
+	    "in-progress", "completed", "error" } } },
+	{ 26, 27, "receq3", "Tx Injection Status Recovery.Eq Phase 3",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not injected",
+	    "in-progress", "completed", "error" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_flterr_rxsts[] = {
+	{ 0, 1, "ts0", "Rx Injection Status TS0", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 2, 3, "ts1", "Rx Injection Status TS1", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 4, 5, "ts2", "Rx Injection Status TS2", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 6, 8, "skp", "Rx Injection Status SKP", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 8, 9, "eieos", "Rx Injection Status EIEOS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 10, 11, "eios", "Rx Injection Status EIOS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 12, 13, "sds", "Rx Injection Status SDS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 14, 15, "poll", "Rx Injection Status Polling", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 16, 17, "cfg", "Rx Injection Status Configuration", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 18, 19, "l0", "Rx Injection Status L0", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 20, 21, "recov", "Rx Injection Status non-EQ Recovery", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not injected", "in-progress",
+	    "completed", "error" } } },
+	{ 22, 23, "receq01", "Rx Injection Status Recovery.Eq Phase 0 and 1",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not injected",
+	    "in-progress", "completed", "error" } } },
+	{ 24, 25, "receq2", "Rx Injection Status Recovery.Eq Phase 2",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not injected",
+	    "in-progress", "completed", "error" } } },
+	{ 26, 27, "receq3", "Rx Injection Status Recovery.Eq Phase 3",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not injected",
+	    "in-progress", "completed", "error" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_cfgspace_print_t pcieadm_cap_flterr[] = {
+	{ 0x0, 4, "caphdr", "Capability Header", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_pcie_caphdr },
+	{ 0x4, 4, "cap", "Error Injection Capabilities",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_rsvd },
+	{ 0x8, 4, "fctl1", "Flit Error Injection Control 1",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_fctl1 },
+	{ 0xc, 4, "fctl2", "Flit Error Injection Control 2",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_fctl2 },
+	{ 0x10, 4, "fsts", "Flit Error Injection Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_fsts },
+	{ 0x14, 4, "osctl1", "Ordered Set Error Injection Control 1",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_osctl1 },
+	{ 0x18, 4, "osctl2", "Ordered Set Error Injection Control 2",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_osctl2 },
+	{ 0x1c, 4, "ostxsts", "Ordered Set TX Injection Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_txsts },
+	{ 0x20, 4, "osrxsts", "Ordered Set RX Injection Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_flterr_rxsts },
+	{ -1, -1, NULL }
+};
+
+/*
+ * Flit Logging Extended Capability
+ *
+ * There are two versions of this capability. The first version ends after the
+ * FBER Measurement Status 10 register. The second adds a capability register
+ * which provides a means of defining optional features. Right now our v2
+ * printing only covers the capability register. It's not clear from the spec
+ * whether or not it is expected for the additional registers to be present and
+ * just read zero or non-existent when the extension bits are not set and
+ * whether everything missing bits in the middle will leave holes in
+ * configuration space or not. Until we see some devices with this in the wild,
+ * we leave it as is.
+ */
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_err1[] = {
+	{ 0, 0, "valid", "Flit Error Log Valid", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 1, 3, "width", "Flit Error Link Width", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "0x1", "0x2", "0x4", "0x8",
+	    "0x10" } } },
+	{ 4, 7, "offset", "Flit Offset from Last Logged Flit in Error",
+	    PRDV_HEX },
+	{ 8, 12, "consec", "Consecutive Flit Error after Last Flit Error",
+	    PRDV_HEX },
+	{ 13, 13, "more", "More Entries for Flit Error Log Register are Valid",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 14, 14, "unrecog", "Unrecognized Flit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 15, 15, "fecue", "FEC Uncorrectable error in flit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 16, 23, "parity0", "Syndrome Parity for ECC Group 0", PRDV_HEX },
+	{ 24, 31, "check0", "Syndrome Check for ECC Group 0", PRDV_HEX },
+
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_err2[] = {
+	{ 0, 7, "parity1", "Syndrome Parity for ECC Group 1", PRDV_HEX },
+	{ 8, 15, "check1", "Syndrome Check for ECC Group 1", PRDV_HEX },
+	{ 16, 23, "parity2", "Syndrome Parity for ECC Group 2", PRDV_HEX },
+	{ 24, 31, "check2", "Syndrome Check for ECC Group 2", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_ctrctl[] = {
+	{ 0, 0, "en", "Flit Error Counter", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 1, 1, "ctrint", "Flit Error Counter Interrupt Enable", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 2, 3, "type", "Events to count", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "FEC-correctable, Invalid, or "
+	    "Framing", "FEC-correctable Flit", "Invalid Flit", "all" } } },
+	{ 4, 11, "trigcnt", "Trigger Event on Error Count", PRDV_HEX },
+	{ 12, 12, "errcor", "Flit Error Counter ERR_COR", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 13, 13, "sigsfw", "Flit Error Counter SIG_SFW", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_ctrsts[] = {
+	{ 0, 2, "width", "Link Width when Error Counter Started", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "0x1", "0x2", "0x4", "0x8",
+	    "0x10" } } },
+	{ 3, 3, "ctrint", "Interrupt Generated based on Trigger Event Count",
+	    PRDV_HEX },
+	{ 4, 4, "sigsfw", "Flit Error Counter SIG_SFW Status", PRDV_HEX },
+	{ 5, 5, "errcor", "Flit Error Counter ERR_COR Status", PRDV_HEX },
+	{ 6, 6, "trigcnt", "Flit Error Counter Trigger Event Status",
+	    PRDV_HEX },
+	{ 8, 15, "counter", "Flit Error Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fberctl[] = {
+	{ 0, 0, "en", "FBER Measurement", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 1, 1, "clear", "Clear FBER Counters", PRDV_HEX },
+	{ 2, 3, "gran", "Granularity of per-Lane Errors", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "all FEC", "even UI bits",
+	    "odd UI bits", "control SKP OS mismatches" } } },
+	{ 4, 4, "burst", "Report Longest Burst vs. First Burst", PRDV_HEX },
+	{ 5, 5, "hold", "Hold FBER Counter Values", PRDV_HEX },
+	{ 6, 6, "extctl", "Extended Counter Reporting", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "16b", "32b" } } },
+	{ 7, 14, "rate", "Correctable Counter Decrement Rate", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts1[] = {
+	{ 0, 31, "nflits", "Flit Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+/*
+ * In v1 this was a 16-bit register with the upper 16 bits reserved and required
+ * to return 0. To simplify our lives we treat both versions as the same.
+ */
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts2[] = {
+	{ 0, 31, "inv", "Invalid Flits", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts3[] = {
+	{ 0, 15, "lane0", "Lane #0 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane1", "Lane #1 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts4[] = {
+	{ 0, 15, "lane2", "Lane #2 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane3", "Lane #3 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts5[] = {
+	{ 0, 15, "lane4", "Lane #4 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane5", "Lane #5 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts6[] = {
+	{ 0, 15, "lane6", "Lane #6 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane7", "Lane #7 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts7[] = {
+	{ 0, 15, "lane8", "Lane #8 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane9", "Lane #9 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts8[] = {
+	{ 0, 15, "lane10", "Lane #10 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane11", "Lane #11 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts9[] = {
+	{ 0, 15, "lane12", "Lane #12 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane13", "Lane #13 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_fbersts10[] = {
+	{ 0, 15, "lane14", "Lane #14 Correctable Counter", PRDV_HEX },
+	{ 16, 31, "lane15", "Lane #15 Correctable Counter", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_fltlog_ctrcap[] = {
+	{ 0, 0, "errcor", "Flit Error Counter ERR_COR Signaling", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 1, 1, "extctr", "Extended Flit Error Counter", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 2, 2, "extsts", "Extended FBER Measurement", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 3, 3, "extctl", "Extended FBER Counter Control", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_cfgspace_print_t pcieadm_cap_fltlog_v1[] = {
+	{ 0x0, 4, "caphdr", "Capability Header", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_pcie_caphdr },
+	{ 0x4, 4, "err1", "Flit Error Log 1", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_fltlog_err1 },
+	{ 0x8, 4, "err2", "Flit Error Log 2", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_fltlog_err2 },
+	{ 0xc, 2, "ctrctl", "Flit Error Counter Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_ctrctl },
+	{ 0xe, 2, "ctrsts", "Flit Error Counter Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_ctrsts },
+	{ 0x10, 4, "fberctl", "FBER Measurement Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fberctl },
+	{ 0x14, 4, "fbersts1", "FBER Measurement Status 1",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts1 },
+	{ 0x18, 4, "fbersts2", "FBER Measurement Status 2",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts2 },
+	{ 0x1c, 4, "fbersts3", "FBER Measurement Status 3",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts3 },
+	{ 0x20, 4, "fbersts4", "FBER Measurement Status 4",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts4 },
+	{ 0x24, 4, "fbersts5", "FBER Measurement Status 5",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts5 },
+	{ 0x28, 4, "fbersts6", "FBER Measurement Status 6",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts6 },
+	{ 0x2c, 4, "fbersts7", "FBER Measurement Status 7",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts7 },
+	{ 0x30, 4, "fbersts8", "FBER Measurement Status 8",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts8 },
+	{ 0x34, 4, "fbersts9", "FBER Measurement Status 9",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts9 },
+	{ 0x38, 4, "fbersts10", "FBER Measurement Status 10",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts10 },
+	{ -1, -1, NULL },
+};
+
+/*
+ * Version 2 of this capability leverages the Flit Error Counter Capability
+ * register to add several bits that have optional extensions. The specification
+ * does not make it clear what happens when those bits are not present and what
+ * the overall size of this structure is. Specifically if one had the extended
+ * FBER measurement supported but did not have the Extended error counter
+ * support, it's unclear if it leaves a hole, things slide down, or something
+ * else. For the moment we're conservative and don't decode those extensions.
+ */
+static const pcieadm_cfgspace_print_t pcieadm_cap_fltlog_v2[] = {
+	{ 0x0, 4, "caphdr", "Capability Header", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_pcie_caphdr },
+	{ 0x4, 4, "err1", "Flit Error Log 1", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_fltlog_err1 },
+	{ 0x8, 4, "err2", "Flit Error Log 2", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_fltlog_err2 },
+	{ 0xc, 2, "ctrctl", "Flit Error Counter Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_ctrctl },
+	{ 0xe, 2, "ctrsts", "Flit Error Counter Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_ctrsts },
+	{ 0x10, 4, "fberctl", "FBER Measurement Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fberctl },
+	{ 0x14, 4, "fbersts1", "FBER Measurement Status 1",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts1 },
+	{ 0x18, 4, "fbersts2", "FBER Measurement Status 2",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts2 },
+	{ 0x1c, 4, "fbersts3", "FBER Measurement Status 3",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts3 },
+	{ 0x20, 4, "fbersts4", "FBER Measurement Status 4",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts4 },
+	{ 0x24, 4, "fbersts5", "FBER Measurement Status 5",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts5 },
+	{ 0x28, 4, "fbersts6", "FBER Measurement Status 6",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts6 },
+	{ 0x2c, 4, "fbersts7", "FBER Measurement Status 7",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts7 },
+	{ 0x30, 4, "fbersts8", "FBER Measurement Status 8",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts8 },
+	{ 0x34, 4, "fbersts9", "FBER Measurement Status 9",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts9 },
+	{ 0x38, 4, "fbersts10", "FBER Measurement Status 10",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_fbersts10 },
+	{ 0x3c, 4, "ctrcap", "Flit Error Counter Capability",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_fltlog_ctrcap },
+	{ -1, -1, NULL },
+};
+
 static const pcieadm_pci_cap_t pcieadm_pci_caps[] = {
 	{ PCI_CAP_ID_PM, "pcipm", "PCI Power Management",
 	    pcieadm_cap_info_pcipm, { { 2, 8, pcieadm_cap_pcipm_v3 },
@@ -5151,13 +5754,22 @@ static const pcieadm_pci_cap_t pcieadm_pcie_caps[] = {
 	{ PCIE_EXT_CAP_ID_DOE, "doe", "Data Object Exchange",
 	    pcieadm_cap_info_vers, { { 1, 0x10, pcieadm_cap_doe },
 	    { 2, 0x10, pcieadm_cap_doe } } },
-	{ PCIE_EXT_CAP_ID_DEV3, "dev3", "Device 3" },
+	{ PCIE_EXT_CAP_ID_DEV3, "dev3", "Device 3", pcieadm_cap_info_vers,
+	    { { 1, 0x10, pcieadm_cap_dev3 } } },
 	{ PCIE_EXT_CAP_ID_IDE, "ide", "Integrity and Data Encryption" },
-	{ PCIE_EXT_CAP_ID_PL64GT, "pl64g", "Physical Layer 64.0 GT/s" },
-	{ PCIE_EXT_CAP_ID_FLIT_LOG, "fltlog", "Flit Logging" },
+	/*
+	 * Like with the 32.0 GT/s layer, an extended capability must be at
+	 * least 4 byte aligned and cover at least one lane.
+	 */
+	{ PCIE_EXT_CAP_ID_PL64GT, "pl64g", "Physical Layer 64.0 GT/s",
+	    pcieadm_cap_info_vers, { { 1, 0x14, pcieadm_cap_64g } } },
+	{ PCIE_EXT_CAP_ID_FLIT_LOG, "fltlog", "Flit Logging",
+	    pcieadm_cap_info_vers, { { 1, 0x3c, pcieadm_cap_fltlog_v1 },
+	    { 2, 0x40, pcieadm_cap_fltlog_v2 } } },
 	{ PCIE_EXT_CAP_ID_FLIT_PERF, "fltperf",
 	    "Flit Performance Measurement" },
-	{ PCIE_EXT_CAP_ID_FLIT_ERR, "flterr", "Flit Error Injection" },
+	{ PCIE_EXT_CAP_ID_FLIT_ERR, "flterr", "Flit Error Injection",
+	    pcieadm_cap_info_vers, { { 1, 0x24, pcieadm_cap_flterr } } },
 	{ PCIE_EXT_CAP_ID_SVC, "svc", "Streamlined Virtual Channel" },
 	{ PCIE_EXT_CAP_ID_MMIO_RBL, "mrbl", "MMIO Register Block Locator" },
 	{ PCIE_EXT_CAP_ID_NOP_FLIT, "nop", "NOP Flit" },
