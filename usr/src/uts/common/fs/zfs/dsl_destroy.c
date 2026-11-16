@@ -642,24 +642,20 @@ kill_blkptr(spa_t *spa, zilog_t *zilog, const blkptr_t *bp,
     const zbookmark_phys_t *zb, const dnode_phys_t *dnp, void *arg)
 {
 	struct killarg *ka = arg;
-	dmu_tx_t *tx = ka->tx;
 
-	if (bp == NULL || BP_IS_HOLE(bp) || BP_IS_EMBEDDED(bp))
+	EQUIV(zb->zb_level == ZB_ZIL_LEVEL, zilog != NULL);
+
+	/*
+	 * zil_destroy_sync() frees the intent log.  The traverse would miss
+	 * all of an unclaimed log.
+	 */
+	if (bp == NULL || zb->zb_level == ZB_ZIL_LEVEL || BP_IS_HOLE(bp) ||
+	    BP_IS_EMBEDDED(bp))
 		return (0);
 
-	if (zb->zb_level == ZB_ZIL_LEVEL) {
-		ASSERT(zilog != NULL);
-		/*
-		 * It's a block in the intent log.  It has no
-		 * accounting, so just free it.
-		 */
-		dsl_free(ka->tx->tx_pool, ka->tx->tx_txg, bp);
-	} else {
-		ASSERT(zilog == NULL);
-		ASSERT3U(bp->blk_birth, >,
-		    dsl_dataset_phys(ka->ds)->ds_prev_snap_txg);
-		(void) dsl_dataset_block_kill(ka->ds, bp, tx, B_FALSE);
-	}
+	ASSERT3U(bp->blk_birth, >,
+	    dsl_dataset_phys(ka->ds)->ds_prev_snap_txg);
+	(void) dsl_dataset_block_kill(ka->ds, bp, ka->tx, B_FALSE);
 
 	return (0);
 }
@@ -876,6 +872,7 @@ dsl_destroy_head_sync_impl(dsl_dataset_t *ds, dmu_tx_t *tx)
 
 	objset_t *os;
 	VERIFY0(dmu_objset_from_ds(ds, &os));
+	zil_destroy_sync(dmu_objset_zil(os), tx);
 
 	if (!spa_feature_is_enabled(dp->dp_spa, SPA_FEATURE_ASYNC_DESTROY)) {
 		old_synchronous_dataset_destroy(ds, tx);
@@ -885,8 +882,6 @@ dsl_destroy_head_sync_impl(dsl_dataset_t *ds, dmu_tx_t *tx)
 		 * clean up and update space accounting information.
 		 */
 		uint64_t used, comp, uncomp;
-
-		zil_destroy_sync(dmu_objset_zil(os), tx);
 
 		if (!spa_feature_is_active(dp->dp_spa,
 		    SPA_FEATURE_ASYNC_DESTROY)) {

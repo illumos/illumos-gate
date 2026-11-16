@@ -2459,6 +2459,9 @@ dir  path=opt/zfs-tests/tests/functional/features/async_destroy
 file \
     path=opt/zfs-tests/tests/functional/features/async_destroy/async_destroy_001_pos \
     mode=0555
+file \
+    path=opt/zfs-tests/tests/functional/features/async_destroy/async_destroy_disabled_zil \
+    mode=0555
 file path=opt/zfs-tests/tests/functional/features/async_destroy/cleanup \
     mode=0555
 file path=opt/zfs-tests/tests/functional/features/async_destroy/setup mode=0555
