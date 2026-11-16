@@ -44,6 +44,9 @@
  *    any specific vendor-specific capabilities for that matter). If they are
  *    added, they should follow the same angle of using a name to represent a
  *    sub-capability as we did with HyperTransport.
+ *
+ * The configuration space fields are currently implemented against the PCIe 7.1
+ * base specification.
  */
 
 #include <err.h>
@@ -1262,10 +1265,40 @@ static const pcieadm_regdef_t pcieadm_regdef_pmcap[] = {
 	{ -1, -1, NULL }
 };
 
+static const pcieadm_regdef_t pcieadm_regdef_pmctl[] = {
+	{ 0, 1, "state", "Power State", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "D0", "D1", "D2", "D3HOT" } } },
+	{ 3, 3, "nsr", "No Soft Reset", PRDV_HEX },
+	{ 8, 8, "pmeen", "PME", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 9, 12, "select", "Data Select", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "D0 power consumed",
+	    "D1 power consumed", "D2 power consumed", "D3 power consumed",
+	    "D0 power dissipated", "D1 power dissipated", "D2 power dissipated",
+	    "D3 power dissipated", "common logic" } } },
+	{ 13, 14, "scale", "Data Scale", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unknown", "0.1x", "0.01x",
+	    "0.001x" } } },
+	{ 15, 15, "pmests", "PME Status", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_regdef_t pcieadm_regdef_pmctl_bse[] = {
+	{ 6, 6, "b2b3", "B2/B3", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 7, 7, "bpc", "Bus Power/Clock Control", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ -1, -1, NULL }
+};
 
 static const pcieadm_cfgspace_print_t pcieadm_cap_pcipm_v3[] = {
 	{ PCI_PMCAP, 2, "pmcap", "Power Management Capabilities",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pmcap },
+	{ PCI_PMCSR, 2, "pmcsr", "Power Management Control/Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pmctl },
+	{ PCI_PMCSR_BSE, 1, "bse", "PMCSR PCI-PCI Bridge Support",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pmctl_bse },
+	{ PCI_PMDATA, 1, "data", "Data", pcieadm_cfgspace_print_hex },
 	{ -1, -1, NULL }
 };
 
@@ -1443,6 +1476,8 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_cap[] = {
 	{ 8, 8, "slot", "Slot Implemented", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "No", "Yes" } } },
 	{ 9, 13, "intno", "Interrupt Message Number", PRDV_HEX },
+	{ 15, 15, "flit", "Flit Mode", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ -1, -1, NULL }
 };
 
@@ -1470,6 +1505,10 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_devcap[] = {
 	    .prd_val = { .prdv_strval = { "1.0x", "0.1x", "0.01x",
 	    "0.001x" } } },
 	{ 28, 28, "flr", "Function Level Reset", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 29, 29, "mixmps", "Mixed MPS", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 30, 30, "teeio", "TEE-IO", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ -1, -1, NULL }
 };
@@ -1525,7 +1564,8 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_devsts[] = {
 static const pcieadm_regdef_t pcieadm_regdef_pcie_linkcap[] = {
 	{ 0, 3, "maxspeed", "Maximum Link Speed", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { NULL, "2.5 GT/s", "5.0 GT/s",
-	    "8.0 GT/s", "16.0 GT/s", "32.0 GT/s", "64.0 GT/s" } } },
+	    "8.0 GT/s", "16.0 GT/s", "32.0 GT/s", "64.0 GT/s", NULL,
+	    "128.0 GT/s" } } },
 	{ 4, 9, "maxwidth", "Maximum Link Width", PRDV_HEX },
 	{ 10, 11, "aspm", "ASPM Support", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "None", "L0s", "L1", "L0s/L1" } } },
@@ -1573,6 +1613,9 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_linkctl[] = {
 	{ 11, 11, "linkabwint", "Link Autonomous Bandwidth Interrupt",
 	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "disabled",
 	    "enabled" } } },
+	{ 12, 12, "sris", "SRIS Clocking", PRDV_HEX },
+	{ 13, 13, "flitdis", "Flit Mode Disable", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not disabled", "disabled" } } },
 	{ 14, 15, "drs", "DRS Signaling Control", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "not reported", "Interrupt enabled",
 	    "DRS->FRS enabled" } } },
@@ -1582,7 +1625,8 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_linkctl[] = {
 static const pcieadm_regdef_t pcieadm_regdef_pcie_linksts[] = {
 	{ 0, 3, "speed", "Link Speed", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { NULL, "2.5 GT/s", "5.0 GT/s",
-	    "8.0 GT/s", "16.0 GT/s", "32.0 GT/s", "64.0 GT/s" } } },
+	    "8.0 GT/s", "16.0 GT/s", "32.0 GT/s", "64.0 GT/s", NULL,
+	    "128.0 GT/s" } } },
 	{ 4, 9, "width", "Link Width", PRDV_HEX },
 	{ 11, 11, "training", "Link Training", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "no", "yes" } } },
@@ -1682,8 +1726,9 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_rootcap[] = {
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
 	{ 3, 3, "pmeie", "PME Interrupt", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
-	{ 4, 4,  "crssw", "CRS Software Visibility", PRDV_STRVAL,
+	{ 4, 4, "crssw", "CRS Software Visibility", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 5, 5, "nonfm", "No NFM Subtree Below", PRDV_HEX },
 	{ -1, -1, NULL }
 };
 
@@ -1745,9 +1790,13 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_devcap2[] = {
 	    .prd_val = { .prdv_strval = { "unsupported",
 	    "supported, device-specific",
 	    "supported, from factor or device-specific" } } },
-	{ 21, 21, "emprinit",
+	{ 26, 26, "emprinit",
 	    "Emergency Power Reduction Initialization Required", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 28, 28, "dmwrcomp", "DMWr Completer", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 29, 30, "dmwrlen", "DMWr Lengths Supported", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "<=64B", "<=128B" } } },
 	{ 31, 31, "frs", "Function Readiness Status", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ -1, -1, NULL }
@@ -1802,10 +1851,13 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_linkcap2[] = {
 	    PRDV_BITFIELD,
 	    .prd_val = { .prdv_strval = { "2.5 GT/s", "5.0 GT/s", "8.0 GT/s",
 	    "16.0 GT/s", "32.0 GT/s", "64.0 GT/s" } } },
-	{ 23, 23, "retimedet", "Retimer Presence Detect Supported", PRDV_STRVAL,
+	{ 23, 23, "retimedet", "Retimer Presence Detect", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
-	{ 24, 24, "retime2det", "Two Retimers Presence Detect Supported",
-	    PRDV_STRVAL,
+	{ 24, 24, "retime2det", "Two Retimers Presence Detect", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 25, 25, "optretime", "Optical Retimer Presence Detect", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 26, 26, "fraretime", "FRA Retimers Detect", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 31, 31, "drs", "Device Readiness Status", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
@@ -1863,6 +1915,9 @@ static const pcieadm_regdef_t pcieadm_regdef_pcie_linksts2[] = {
 static const pcieadm_regdef_t pcieadm_regdef_pcie_slotcap2[] = {
 	{ 0, 0, "ibpddis", "In-Band PD Disable", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 1, 2, "scap2pd", "SCAp 2 OOB PD", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unknown", NULL, "not supported",
+	    "supported" } } },
 	{ -1, -1, NULL }
 };
 
@@ -2560,6 +2615,9 @@ static const pcieadm_regdef_t pcieadm_regdef_acs_ctl[] = {
 	{ 10, 11, "uspmta", "ACS USP Memory Target Access Control", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "Direct Request access",
 	    "Request blocking", "Request redirect" } } },
+	{ 12, 12, "urredir", "ACS Unclaimed Request Redirect", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported request",
+	    "forwarding" } } },
 	{ -1, -1, NULL }
 };
 
@@ -2717,6 +2775,8 @@ static const pcieadm_regdef_t pcieadm_regdef_pasid_cap[] = {
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 2, 2, "priv", "Privileged Mode", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 3, 3, "txreq", "Translated Requests with PASID", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 8, 12, "width", "Max PASID Width", PRDV_HEX },
 	{ -1, -1, NULL }
 };
@@ -2727,6 +2787,8 @@ static const pcieadm_regdef_t pcieadm_regdef_pasid_ctl[] = {
 	{ 1, 1, "exec", "Execution Permission", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
 	{ 2, 2, "priv", "Privileged Mode", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 3, 3, "txreq", "Translated Requests with PASID", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
 	{ -1, -1, NULL }
 };
@@ -2957,6 +3019,13 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_vsec[] = {
 static const pcieadm_regdef_t pcieadm_regdef_dlf_cap[] = {
 	{ 0, 0, "lsfc", "Local Scaled Flow Control", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 1, 1, "lir", "Local Immediate Readiness", PRDV_HEX },
+	{ 2, 4, "lextvc", "Local Extended VC Count", PRDV_HEX },
+	{ 5, 7, "ll0plat", "Local L0p Exit Latency", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "<1us", "1-2us", "2-4us", "4-8us",
+	    "8-16us", "16-32us", "32-64us", ">64us" } } },
+	{ 8, 9, "ltlpphf", "Local TLPs per Half Flit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "8", "4 (>=128.0 GT/s)" } } },
 	{ 31, 31, "dlex", "Data Link Exchange", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ -1, -1, NULL }
@@ -2965,6 +3034,13 @@ static const pcieadm_regdef_t pcieadm_regdef_dlf_cap[] = {
 static const pcieadm_regdef_t pcieadm_regdef_dlf_sts[] = {
 	{ 0, 0, "rsfc", "Remote Scaled Flow Control", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 1, 1, "rir", "Remote Immediate Readiness", PRDV_HEX },
+	{ 2, 4, "rextvc", "Remote Extended VC Count", PRDV_HEX },
+	{ 5, 7, "rl0plat", "Remote L0p Exit Latency", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "<1us", "1-2us", "2-4us", "4-8us",
+	    "8-16us", "16-32us", "32-64us", ">64us" } } },
+	{ 8, 9, "rtlpphf", "Remote TLPs per Half Flit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "8", "4 (>=128.0 GT/s)" } } },
 	{ 31, 31, "valid", "Remote Data Link Feature Valid", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "invalid", "valid" } } },
 	{ -1, -1, NULL }
@@ -2983,14 +3059,6 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_dlf[] = {
 /*
  * 16.0 GT/s cap
  */
-static const pcieadm_regdef_t pcieadm_regdef_16g_cap[] = {
-	{ -1, -1, NULL }
-};
-
-static const pcieadm_regdef_t pcieadm_regdef_16g_ctl[] = {
-	{ -1, -1, NULL }
-};
-
 static const pcieadm_regdef_t pcieadm_regdef_16g_sts[] = {
 	{ 0, 0, "eqcomp", "Equalization 16.0 GT/s Complete", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "incomplete", "complete" } } },
@@ -3044,9 +3112,9 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_16g[] = {
 	{ 0x0, 4, "caphdr", "Capability Header",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pcie_caphdr },
 	{ 0x4, 4, "cap", "16.0 GT/s Capabilities",
-	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_16g_cap },
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_rsvd },
 	{ 0x8, 4, "ctl", "16.0 GT/s Control",
-	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_16g_ctl },
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_rsvd },
 	{ 0xc, 4, "sts", "16.0 GT/s Status",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_16g_sts },
 	{ 0x10, 4, "ldpmis", "16.0 GT/s Local Data Parity Mismatch",
@@ -3055,8 +3123,8 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_16g[] = {
 	    pcieadm_cfgspace_print_hex },
 	{ 0x18, 4, "srpmis", "16.0 GT/s Second Retimer Data Parity Mismatch",
 	    pcieadm_cfgspace_print_hex },
-	{ 0x1c, 4, "rsvd", "16.0 GT/s Second Retimer Data Parity Mismatch",
-	    pcieadm_cfgspace_print_hex },
+	{ 0x1c, 4, "rsvd", "16.0 GT/s Reserved", pcieadm_cfgspace_print_regdef,
+	    pcieadm_regdef_rsvd },
 	{ 0x20, 1, "eqctl", "16.0 GT/s EQ Control",
 	    pcieadm_cfgspace_print_16geq },
 	{ -1, -1, NULL }
@@ -3499,6 +3567,18 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_dpa[] = {
 /*
  * Power Budgeting
  */
+static const pcieadm_regdef_t pcieadm_regdef_powbudg_ctl[] = {
+	{ 0, 0, "ext", "Extended Power Budgeting Enable", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 1, 1, "limit", "Power Limit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 2, 4, "limpms", "Power Limit PM Sub State", PRDV_HEX },
+	{ 5, 5, "ooblimit", "Out of Band Power Limit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 6, 8, "ooblimpms", "Out of Band Power Limit", PRDV_HEX },
+	{ -1, -1, NULL }
+};
+
 static const pcieadm_regdef_t pcieadm_regdef_powbudg_data[] = {
 	{ 0, 7, "base", "Base Power", PRDV_HEX },
 	{ 8, 9, "scale", "Data Scale", PRDV_STRVAL,
@@ -3516,13 +3596,70 @@ static const pcieadm_regdef_t pcieadm_regdef_powbudg_data[] = {
 	    "Maximum" } } },
 	{ 18, 20, "rail", "Power Rail", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "Power (12V)", "Power (3.3V)",
-	    "Power (1.5V or 1.8V)", NULL, NULL, NULL, NULL, "Thermal" } } },
+	    "Power (1.5V or 1.8V)", NULL, "Power (48V)", "Power (5V)", NULL,
+	    "Thermal" } } },
+	{ 21, 21, "scale2", "Data Scale[2]", PRDV_HEX },
+	{ 22, 24, "connno", "Connector Number", PRDV_HEX },
+	{ 25, 30, "conntype", "Connector Type", PRDV_STRVAL, .prd_val = {
+	    .prdv_strval = {
+		[0] = "Form-factor defined edge connector",
+		[1] = "Non-connector power - System",
+		[2] = "Non-connector power - Option Card",
+		[3] = "Non-connector power - Other",
+		[4] = "CEM 2x3",
+		[5] = "CEM 2x4 with 2x3 or 2x4 cable",
+		[6] = "CEM 2x4 with 2x3 cable",
+		[7] = "CEM 2x4 with 2x4 cable",
+		[8] = "CEM 12VHPWR - Sense0 and Sense1 open",
+		[9] = "CEM 12VHPWR - Sense0 grounded and Sense1 open",
+		[10] = "CEM 12VHPWR - Sense0 open and Sense1 grounded",
+		[11] = "CEM 12VHPWR - Sense0 and Sense1 grounded",
+		[12] = "CEM 48VHPWR - Sense0 and Sense1 open",
+		[13] = "CEM 48VHPWR - Sense0 grounded and Sense1 open",
+		[14] = "CEM 48VHPWR - Sense0 open and Sense1 grounded",
+		[15] = "CEM 48VHPWR - Sense0 and Sense1 grounded",
+		[16] = "CEM 12V-2x6: 150W+ cable",
+		[17] = "CEM 12V-2x6: 300W+ cable",
+		[18] = "CEM 12V-2x6: 450W+ cable",
+		[19] = "CEM 12V-2x6: 600W+ cable",
+	    }
+	} },
+	{ 31, 31, "ext", "Extended Power Budgeting", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ -1, -1, NULL }
 };
 
 static const pcieadm_regdef_t pcieadm_regdef_powbudg_cap[] = {
 	{ 0, 0, "sa", "System Allocated", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "no", "yes" } } },
+	{ 1, 1, "ext", "Extended Power Budgeting", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 2, 2, "sense", "Power Budgeting Sense Detect", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 3, 3, "limit", "Power Limit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 4, 5, "dis", "Power Disable", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unknown", "supported",
+	    "supported - abbreviated" } } },
+	{ 6, 7, "loss", "Power Loss Notification", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unknown", "notification only",
+	    "notification and acknowledgement" } } },
+	{ -1, -1, NULL }
+};
+
+/*
+ * The values of these are all specific to the connector type. For now we punt
+ * on translating all of those.
+ */
+static const pcieadm_regdef_t pcieadm_regdef_powbudg_sense[] = {
+	{ 0, 2, "conn0", "Connector 0 Sense Data", PRDV_HEX },
+	{ 3, 5, "conn1", "Connector 1 Sense Data", PRDV_HEX },
+	{ 6, 8, "conn2", "Connector 2 Sense Data", PRDV_HEX },
+	{ 9, 11, "conn3", "Connector 3 Sense Data", PRDV_HEX },
+	{ 12, 14, "conn4", "Connector 4 Sense Data", PRDV_HEX },
+	{ 15, 17, "conn5", "Connector 5 Sense Data", PRDV_HEX },
+	{ 18, 20, "conn6", "Connector 6 Sense Data", PRDV_HEX },
+	{ 21, 23, "conn7", "Connector 7 Sense Data", PRDV_HEX },
 	{ -1, -1, NULL }
 };
 
@@ -3531,10 +3668,14 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_powbudg[] = {
 	{ 0x0, 4, "caphdr", "Capability Header",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pcie_caphdr },
 	{ 0x4, 1, "sel", "Data Select", pcieadm_cfgspace_print_hex },
+	{ 0x6, 2, "ctl", "Power Budgeting Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_powbudg_ctl },
 	{ 0x8, 4, "data", "Data Regiser", pcieadm_cfgspace_print_regdef,
 	    pcieadm_regdef_powbudg_data },
 	{ 0xc, 0x1, "cap", "Power Budget Capability",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_powbudg_cap },
+	{ 0xd, 0x3, "sense", "Power Budget Sense Detect",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_powbudg_sense },
 	{ -1, -1, NULL }
 };
 
@@ -3549,6 +3690,8 @@ static const pcieadm_regdef_t pcieadm_regdef_ptm_cap[] = {
 	{ 2, 2, "root", "PTM Root", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 3, 3, "eptm", "ePTM", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 4, 4, "padapt", "PTM Propagation Delay Adaptation", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 8, 15, "gran", "Local Clock Granularity", PRDV_HEX },
 	{ -1, -1, NULL }
@@ -3663,6 +3806,7 @@ static const pcieadm_regdef_t pcieadm_regdef_dpc_cap[] = {
 	{ 8, 11, "logsz", "RP PIO Log Size", PRDV_HEX },
 	{ 12, 12, "errcorr", "DL_Active ERR_COR Signaling", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 13, 13, "logsz2", "RP PIO Log Size[4]", PRDV_HEX },
 	{ -1, -1, NULL }
 };
 
@@ -3712,9 +3856,9 @@ static const pcieadm_regdef_t pcieadm_regdef_dpc_rppio_bits[] = {
 	{ 8, 8, "iour", "I/O UR Completion", PRDV_HEX },
 	{ 9, 9, "ioca", "I/O CA Completion", PRDV_HEX },
 	{ 10, 10, "iocto", "I/O Completion Timeout", PRDV_HEX },
-	{ 8, 8, "memur", "Memory UR Completion", PRDV_HEX },
-	{ 9, 9, "memca", "Memory CA Completion", PRDV_HEX },
-	{ 10, 10, "memcto", "Memory Completion Timeout", PRDV_HEX },
+	{ 16, 16, "memur", "Memory UR Completion", PRDV_HEX },
+	{ 17, 17, "memca", "Memory CA Completion", PRDV_HEX },
+	{ 18, 18, "memcto", "Memory Completion Timeout", PRDV_HEX },
 	{ -1, -1, NULL }
 };
 
@@ -3737,6 +3881,7 @@ pcieadm_cfgspace_print_dpc_piohead(pcieadm_cfgspace_walk_t *walkp,
 {
 	uint32_t cap = pcieadm_cfgspace_getcap32(walkp, 4);
 	uint32_t nwords = bitx32(cap, 11, 8);
+	nwords |= (bitx32(cap, 13, 13) << 4);
 
 	if (bitx32(cap, 5, 5) == 0 || nwords < 4) {
 		return;
@@ -3759,32 +3904,40 @@ pcieadm_cfgspace_print_dpc_impspec(pcieadm_cfgspace_walk_t *walkp,
 	pcieadm_cfgspace_print_hex(walkp, print, NULL);
 }
 
+/*
+ * To support FLIT mode the TLP prefix header was changed to support up to 14
+ * words. The optional dword count also includes the PIO ImpSpec as well,
+ * meaning the maximum number of optional words is 15. While FLIT mode changed
+ * the naming of the field, we end up using a consistent name across the two.
+ */
 static void
 pcieadm_cfgspace_print_dpc_tlplog(pcieadm_cfgspace_walk_t *walkp,
     const pcieadm_cfgspace_print_t *print, const void *arg)
 {
 	uint32_t cap = pcieadm_cfgspace_getcap32(walkp, 4);
-	int32_t nwords = (int32_t)bitx32(cap, 11, 8);
+	uint32_t nwords = bitx32(cap, 11, 8);
+	nwords |= (bitx32(cap, 13, 13) << 4);
 
-	if (nwords == 0 || bitx32(cap, 5, 5) == 0) {
+	/*
+	 * The original four PIO log and PIO ImpSpec have already been printed.
+	 */
+	if (nwords <= 5) {
 		return;
+	} else if (nwords > 15) {
+		warnx("encountered header size %u, which exceeds max of 15: "
+		    "capping to 15", nwords);
+		nwords = 15;
 	}
 
-	if (nwords <= 9) {
-		nwords -= 5;
-	} else {
-		nwords -= 4;
-	}
-
-	for (int32_t i = 0; i < nwords; i++) {
+	for (uint32_t i = 5, tlpoff = 0; i < nwords; i++, tlpoff++) {
 		char tlpshort[32], tlphuman[128];
 		pcieadm_cfgspace_print_t p;
 
 		(void) snprintf(tlpshort, sizeof (tlpshort), "%s%u",
-		    print->pcp_short, i);
+		    print->pcp_short, tlpoff);
 		(void) snprintf(tlphuman, sizeof (tlphuman), "%s %u",
-		    print->pcp_human, i);
-		p.pcp_off = print->pcp_off + i * 4;
+		    print->pcp_human, tlpoff);
+		p.pcp_off = print->pcp_off + tlpoff * 4;
 		p.pcp_len = 4;
 		p.pcp_short = tlpshort;
 		p.pcp_human = tlphuman;
@@ -3806,9 +3959,9 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_dpc[] = {
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_dpc_sts },
 	{ 0xa, 2, "srcid", "DPC Error Source ID",
 	    pcieadm_cfgspace_print_hex },
-	{ 0x10, 4, "rppiosts", "RP PIO Status",
+	{ 0xc, 4, "rppiosts", "RP PIO Status",
 	    pcieadm_cfgspace_print_dpc_rppio, pcieadm_regdef_dpc_rppio_bits },
-	{ 0x14, 4, "rppiomask", "RP PIO Mask ID",
+	{ 0x10, 4, "rppiomask", "RP PIO Mask ID",
 	    pcieadm_cfgspace_print_dpc_rppio, pcieadm_regdef_dpc_rppio_bits },
 	{ 0x14, 4, "rppiosev", "RP PIO Severity",
 	    pcieadm_cfgspace_print_dpc_rppio, pcieadm_regdef_dpc_rppio_bits },
@@ -3860,6 +4013,8 @@ static const pcieadm_regdef_t pcieadm_regdef_vc_ctl[] = {
 	    .prd_val = { .prdv_strval = { "hardware fixed",
 	    "32 phase weighted round robin", "64 phase weighted round robin",
 	    "128 phase weighted round robin" } } },
+	{ 4, 4, "allen", "All VCs Enabled", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "no", "yes" } } },
 	{ -1, -1, NULL }
 };
 
@@ -3875,6 +4030,11 @@ static const pcieadm_regdef_t pcieadm_regdef_vc_rsrccap[] = {
 	    "128 phase weighted round robin",
 	    "128 phase time-based weighted round robin",
 	    "256 phase weighted round robin" } } },
+	{ 12, 12, "esf", "Extended Shared Flow Control Usage Limit",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "unsupported",
+	    "supported" } } },
+	{ 13, 13, "dynuse", "Dynamic Usage Limit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 14, 14, "aps", "Advanced Packet Switching", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 15, 15, "rstx", "Reject Snoop Transactions", PRDV_STRVAL,
@@ -3894,14 +4054,35 @@ static const pcieadm_regdef_t pcieadm_regdef_vc_rsrcctl[] = {
 	    "128 phase weighted round robin",
 	    "128 phase time-based weighted round robin",
 	    "256 phase weighted round robin" } } },
+	{ 21, 21, "fcptx", "FCParameters Transmit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 22, 23, "sfcgran", "Shared Flow Control Usage Granularity",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "+0%", NULL,
+	    "+6.25%" } } },
 	{ 24, 26, "vcid", "VC ID", PRDV_HEX },
-	{ 31, 31, "en", "VC Enable",
+	{ 27, 29, "sfclim", "Shared Flow Control Usage Limit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "0%", "12.5%", "25%", "37.5%", "50%",
+	    "62.5%", "75%", "87.5%" } } },
+	{ 30, 30, "sfcen", "Shared Flow Control Usage Limit", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 31, 31, "en", "VC Enable", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
 	{ -1, -1, NULL }
 };
 
 static const pcieadm_regdef_t pcieadm_regdef_vc_rsrcsts[] = {
 	{ 0, 0, "table", "Port Arbitration Table Status", PRDV_HEX },
+	{ 1, 1, "negpend", "VC Negotiation", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "complete", "pending" } } },
+	{ 2, 3, "sfcrxgran", "Shared Flow Control Usage Granularity RX Request",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "+0%", NULL,
+	    "+6.25%" } } },
+	{ 4, 6, "sfcrxlim", "Shared Flow Control Usage Limit RX Request",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "0%", "12.5%", "25%",
+	    "37.5%", "50%", "62.5%", "75%", "87.5%" } } },
+	{ 7, 7, "sfcrxen", "Shared Flow Control Usage Limit RX Request",
+	    PRDV_STRVAL, .prd_val = { .prdv_strval = { "not recommended",
+	    "recommended" } } },
 	{ -1, -1, NULL }
 };
 
@@ -4654,7 +4835,7 @@ static const pcieadm_regdef_t pcieadm_regdef_rcld_link[] = {
 	    .prd_val = { .prdv_strval = { "no", "yes" } } },
 	{ 1, 1, "type", "Link Type", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "RCRB", "Configuration Space" } } },
-	{ 2, 2, "rcrb", "Assosciate RCRB", PRDV_STRVAL,
+	{ 2, 2, "rcrb", "Associate RCRB", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "no", "yes" } } },
 	{ 16, 23, "tid", "Target Component ID", PRDV_HEX },
 	{ 24, 31, "tport", "Target Port Number", PRDV_HEX },
