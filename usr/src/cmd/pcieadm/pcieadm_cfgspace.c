@@ -2088,6 +2088,11 @@ static const pcieadm_regdef_t pcieadm_regdef_aer_ue[] = {
 	{ 24, 24, "atoomeb", "AtomicOp Egress Blocked", PRDV_HEX },
 	{ 25, 25, "tlppb", "TLP Prefix Blocked Error", PRDV_HEX },
 	{ 26, 26, "ptlpeb", "Poisoned TLP Egress Blocked", PRDV_HEX },
+	{ 27, 27, "dmwrreq", "DMWr Request Egress Blocked", PRDV_HEX },
+	{ 28, 28, "idechk", "IDE Check Failed", PRDV_HEX },
+	{ 29, 29, "mride", "Misrouted IDE TLP", PRDV_HEX },
+	{ 30, 30, "pcrc", "PCRC Check Failed", PRDV_HEX },
+	{ 31, 31, "tlpeg", "TLP Translation Egress Blocked", PRDV_HEX },
 	{ -1, -1, NULL }
 };
 
@@ -2113,6 +2118,19 @@ static const pcieadm_regdef_t pcieadm_regdef_aer_ctrl[] = {
 	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ 8, 8, "ecchken", "ECRC Check Enable", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 9, 9, "mhrcap", "Multi Header Recording Capable", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 10, 10, "mhren", "Multi Header Recording Enable", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 11, 11, "tlplog", "TLP Prefix Log", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "not present", "present" } } },
+	{ 12, 12, "ctolog", "Completion Timeout Prefix/Header Log", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
+	{ 13, 17, "hdrsize", "Header Log Size", PRDV_HEX },
+	{ 18, 18, "logflit", "Logged TLP was Flit Mode", PRDV_HEX },
+	{ 19, 23, "logsize", "Logged TLP Size", PRDV_HEX },
+	{ 24, 24, "rcecs", "RC ECS Handling", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "unsupported", "supported" } } },
 	{ -1, -1, NULL }
 };
 
@@ -2123,6 +2141,13 @@ static const pcieadm_regdef_t pcieadm_regdef_aer_rootcom[] = {
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
 	{ 2, 2, "faterr", "Fatal Error Reporting", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 3, 3, "legacy", "ECS Legacy Handling by SFW", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 4, 4, "sigsfwen", "ECS SIG_SFW Handling by SFW", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 5, 5, "sigosen", "ECS SIG_OS Handling by SFW", PRDV_STRVAL,
+	    .prd_val = { .prdv_strval = { "disabled", "enabled" } } },
+	{ 16, 31, "sfwsrc", "SFW Handling Source ID", PRDV_HEX },
 	{ -1, -1, NULL }
 };
 
@@ -2137,6 +2162,9 @@ static const pcieadm_regdef_t pcieadm_regdef_aer_rootsts[] = {
 	{ 7, 8, "errcorsc", "ERR_COR Subclass", PRDV_STRVAL,
 	    .prd_val = { .prdv_strval = { "ECS Legacy", "ECS SIG_SFW",
 	    "ECS SIG_OS", "ECS Extended" } } },
+	{ 9, 9, "sfwerrcor", "SFW Handling ERR_COR Received", PRDV_HEX },
+	{ 10, 10, "msfwerrcor", "Multiple SFW Handling ERR_COR Received",
+	    PRDV_HEX },
 	{ 27, 31, "inum", "Advanced Error Interrupt Message", PRDV_HEX },
 	{ -1, -1, NULL }
 };
@@ -2187,11 +2215,11 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_v1[] = {
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
 	{ PCIE_AER_CTL, 4, "ctrl", "Advanced Error Capabilities and Control",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ctrl },
-	{ PCIE_AER_HDR_LOG + 4, 4, "hl0", "Header Log 0",
+	{ PCIE_AER_HDR_LOG, 4, "hl0", "Header Log 0",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_HDR_LOG + 8, 4, "hl1", "Header Log 1",
+	{ PCIE_AER_HDR_LOG + 4, 4, "hl1", "Header Log 1",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_HDR_LOG + 12, 4, "hl2", "Header Log 2",
+	{ PCIE_AER_HDR_LOG + 8, 4, "hl2", "Header Log 2",
 	    pcieadm_cfgspace_print_hex },
 	{ PCIE_AER_HDR_LOG + 12, 4, "hl3", "Header Log 3",
 	    pcieadm_cfgspace_print_hex },
@@ -2219,11 +2247,11 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_v2[] = {
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
 	{ PCIE_AER_CTL, 4, "ctrl", "Advanced Error Capabilities and Control",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ctrl },
-	{ PCIE_AER_HDR_LOG + 4, 4, "hl0", "Header Log 0",
+	{ PCIE_AER_HDR_LOG, 4, "hl0", "Header Log 0",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_HDR_LOG + 8, 4, "hl1", "Header Log 1",
+	{ PCIE_AER_HDR_LOG + 4, 4, "hl1", "Header Log 1",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_HDR_LOG + 12, 4, "hl2", "Header Log 2",
+	{ PCIE_AER_HDR_LOG + 8, 4, "hl2", "Header Log 2",
 	    pcieadm_cfgspace_print_hex },
 	{ PCIE_AER_HDR_LOG + 12, 4, "hl3", "Header Log 3",
 	    pcieadm_cfgspace_print_hex },
@@ -2231,6 +2259,8 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_v2[] = {
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_rootcom },
 	{ PCIE_AER_RE_STS, 4, "rootsts", "Root Error Status",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_rootsts },
+	{ PCIE_AER_CE_SRC_ID, 4, "esi", "Error Source Identification",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_esi },
 	{ PCIE_AER_TLP_PRE_LOG, 4, "tlplog0", "TLP Prefix Log 0",
 	    pcieadm_cfgspace_print_hex },
 	{ PCIE_AER_TLP_PRE_LOG + 4, 4, "tlplog1", "TLP Prefix Log 1",
@@ -2242,7 +2272,52 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_v2[] = {
 	{ -1, -1, NULL }
 };
 
-static const pcieadm_cfgspace_print_t pcieadm_cap_aer_bridge[] = {
+/*
+ * The extended log registers are determined by header log size field of the AER
+ * cap register. The first 8 values are already accounted for. The maximum
+ * number of header registers are 14, which means up to 6 additional.
+ */
+static void
+pcieadm_cfgspace_print_extlog(pcieadm_cfgspace_walk_t *walkp,
+    const pcieadm_cfgspace_print_t *print, const void *arg)
+{
+	uint32_t aer_cap, hdr_size;
+
+	(void) memcpy(&aer_cap, &walkp->pcw_data->pcb_u8[walkp->pcw_capoff +
+	    PCIE_AER_CTL], sizeof (aer_cap));
+	hdr_size = bitx32(aer_cap, 17, 13);
+	if (hdr_size <= 8)
+		return;
+	if (hdr_size > 14) {
+		warnx("encountered header size %u, which exceeds max of 14: "
+		    "capping to 14", hdr_size);
+		hdr_size = 14;
+	}
+
+	for (uint_t i = 8, off = 0; i < hdr_size; i++, off++) {
+		char shrt[64], human[128];
+		pcieadm_cfgspace_print_t p;
+
+		(void) snprintf(shrt, sizeof (shrt), "hl%u", i);
+		(void) snprintf(human, sizeof (human), "Header Log %u", i);
+		p.pcp_off = print->pcp_off + off * 4;
+		p.pcp_len = 4;
+		p.pcp_short = shrt;
+		p.pcp_human = human;
+		p.pcp_print = pcieadm_cfgspace_print_hex;
+		p.pcp_arg = NULL;
+
+		p.pcp_print(walkp, &p, p.pcp_arg);
+	}
+}
+
+/*
+ * Version 3 is basically Version 2, except v3 has added additional TLP header
+ * fields that are optional. The existing 4 TLP prefix log fields are still
+ * there (though they are for a header when it comes to flits). There are up to
+ * 6 additional ones that we determine whether or not they are present.
+ */
+static const pcieadm_cfgspace_print_t pcieadm_cap_aer_v3[] = {
 	{ PCIE_AER_CAP, 4, "caphdr", "Capability Header",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pcie_caphdr },
 	{ PCIE_AER_UCE_STS, 4, "uestatus", "Uncorrectable Error Status",
@@ -2257,11 +2332,53 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_bridge[] = {
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
 	{ PCIE_AER_CTL, 4, "ctrl", "Advanced Error Capabilities and Control",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ctrl },
-	{ PCIE_AER_HDR_LOG + 4, 4, "hl0", "Header Log 0",
+	{ PCIE_AER_HDR_LOG, 4, "hl0", "Header Log 0",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_HDR_LOG + 8, 4, "hl1", "Header Log 1",
+	{ PCIE_AER_HDR_LOG + 4, 4, "hl1", "Header Log 1",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_HDR_LOG + 12, 4, "hl2", "Header Log 2",
+	{ PCIE_AER_HDR_LOG + 8, 4, "hl2", "Header Log 2",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_HDR_LOG + 12, 4, "hl3", "Header Log 3",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_RE_CMD, 4, "rootcmd", "Root Error Command",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_rootcom },
+	{ PCIE_AER_RE_STS, 4, "rootsts", "Root Error Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_rootsts },
+	{ PCIE_AER_CE_SRC_ID, 4, "esi", "Error Source Identification",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_esi },
+	{ PCIE_AER_TLP_PRE_LOG, 4, "tlplog0", "TLP Prefix Log 0",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_TLP_PRE_LOG + 4, 4, "tlplog1", "TLP Prefix Log 1",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_TLP_PRE_LOG + 8, 4, "tlplog2", "TLP Prefix Log 2",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_TLP_PRE_LOG + 12, 4, "tlplog3", "TLP Prefix Log 3",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_TLP_PRE_LOG + 16, 4, "extlog", "Header Log",
+	    pcieadm_cfgspace_print_extlog },
+	{ -1, -1, NULL }
+};
+
+static const pcieadm_cfgspace_print_t pcieadm_cap_aer_bridge_v1[] = {
+	{ PCIE_AER_CAP, 4, "caphdr", "Capability Header",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pcie_caphdr },
+	{ PCIE_AER_UCE_STS, 4, "uestatus", "Uncorrectable Error Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ue },
+	{ PCIE_AER_UCE_MASK, 4, "uemask", "Uncorrectable Error Mask",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ue },
+	{ PCIE_AER_UCE_SERV, 4, "ueserv", "Uncorrectable Error Severity",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ue },
+	{ PCIE_AER_CE_STS, 4, "cestatus", "Correctable Error Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
+	{ PCIE_AER_CE_MASK, 4, "cemask", "Correctable Error Mask",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
+	{ PCIE_AER_CTL, 4, "ctrl", "Advanced Error Capabilities and Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ctrl },
+	{ PCIE_AER_HDR_LOG, 4, "hl0", "Header Log 0",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_HDR_LOG + 4, 4, "hl1", "Header Log 1",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_HDR_LOG + 8, 4, "hl2", "Header Log 2",
 	    pcieadm_cfgspace_print_hex },
 	{ PCIE_AER_HDR_LOG + 12, 4, "hl3", "Header Log 3",
 	    pcieadm_cfgspace_print_hex },
@@ -2274,10 +2391,10 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_bridge[] = {
 	{ PCIE_AER_SUCE_STS, 4, "secuests",
 	    "Secondary Uncorrectable Error Status",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_secue },
-	{ PCIE_AER_SUCE_MASK, 4, "secuests",
+	{ PCIE_AER_SUCE_MASK, 4, "secuemask",
 	    "Secondary Uncorrectable Error Mask",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_secue },
-	{ PCIE_AER_SUCE_SERV, 4, "secuests",
+	{ PCIE_AER_SUCE_SERV, 4, "secuesev",
 	    "Secondary Uncorrectable Error Severity",
 	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_secue },
 	{ PCIE_AER_SCTL, 4, "secctrl",
@@ -2287,9 +2404,45 @@ static const pcieadm_cfgspace_print_t pcieadm_cap_aer_bridge[] = {
 	    pcieadm_cfgspace_print_hex },
 	{ PCIE_AER_SHDR_LOG + 4, 4, "shl1", "Secondary Header Log 1",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_SHDR_LOG + 8, 4, "shl1", "Secondary Header Log 2",
+	{ PCIE_AER_SHDR_LOG + 8, 4, "shl2", "Secondary Header Log 2",
 	    pcieadm_cfgspace_print_hex },
-	{ PCIE_AER_SHDR_LOG + 12, 4, "shl1", "Secondary Header Log 3",
+	{ PCIE_AER_SHDR_LOG + 12, 4, "shl3", "Secondary Header Log 3",
+	    pcieadm_cfgspace_print_hex },
+	{ -1, -1, NULL }
+};
+
+/*
+ * We have encountered cases where a PCIe-to-PCI bridge has version 2 defined
+ * (primarily the AST1150). This presents a conundrum. The PCIe-to-PCI bridge
+ * spec only defines version 1. However, it defines that values up to 0x2b are
+ * from the PCIe specification. For a bridge with this version 2, we basically
+ * end up saying it uses the normal device v2 spec, but only values up to 0x2b
+ * are defined.  This means that there are no known secondary bridge controls or
+ * access to the header log. It is likely that this retains the bridge control
+ * and secondary registers, but since we can't be certain we stop here.
+ */
+static const pcieadm_cfgspace_print_t pcieadm_cap_aer_bridge_v2[] = {
+	{ PCIE_AER_CAP, 4, "caphdr", "Capability Header",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_pcie_caphdr },
+	{ PCIE_AER_UCE_STS, 4, "uestatus", "Uncorrectable Error Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ue },
+	{ PCIE_AER_UCE_MASK, 4, "uemask", "Uncorrectable Error Mask",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ue },
+	{ PCIE_AER_UCE_SERV, 4, "ueserv", "Uncorrectable Error Severity",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ue },
+	{ PCIE_AER_CE_STS, 4, "cestatus", "Correctable Error Status",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
+	{ PCIE_AER_CE_MASK, 4, "cemask", "Correctable Error Mask",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ce },
+	{ PCIE_AER_CTL, 4, "ctrl", "Advanced Error Capabilities and Control",
+	    pcieadm_cfgspace_print_regdef, pcieadm_regdef_aer_ctrl },
+	{ PCIE_AER_HDR_LOG, 4, "hl0", "Header Log 0",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_HDR_LOG + 4, 4, "hl1", "Header Log 1",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_HDR_LOG + 8, 4, "hl2", "Header Log 2",
+	    pcieadm_cfgspace_print_hex },
+	{ PCIE_AER_HDR_LOG + 12, 4, "hl3", "Header Log 3",
 	    pcieadm_cfgspace_print_hex },
 	{ -1, -1, NULL }
 };
@@ -4346,9 +4499,12 @@ pcieadm_cap_info_msi(pcieadm_cfgspace_walk_t *walkp,
  * that device type here, then we need to use a different version information
  * rather than the actual set defined with the device (which have changed over
  * time).
+ *
  */
-static const pcieadm_cap_vers_t pcieadm_cap_vers_aer_bridge = {
-	1, 0x4c, pcieadm_cap_aer_bridge
+static const pcieadm_pci_cap_t pcieadm_cap_aer_bridge = {
+	PCIE_EXT_CAP_ID_AER, "aer", "Advanced Error Reporting",
+	pcieadm_cap_info_vers, { { 1, 0x4c, pcieadm_cap_aer_bridge_v1 },
+	{ 2, 0x2c, pcieadm_cap_aer_bridge_v2 } }
 };
 
 static void
@@ -4358,19 +4514,7 @@ pcieadm_cap_info_aer(pcieadm_cfgspace_walk_t *walkp,
     const pcieadm_subcap_t **subcap)
 {
 	if (walkp->pcw_pcietype == PCIE_PCIECAP_DEV_TYPE_PCIE2PCI) {
-		uint8_t vers;
-
-		*subcap = NULL;
-		vers = walkp->pcw_data->pcb_u8[off + 2] & 0xf;
-		if (vers != pcieadm_cap_vers_aer_bridge.ppr_vers) {
-			warnx("encountered PCIe to PCI bridge with unknown "
-			    "AER capability version: %u", vers);
-			*lenp = 0;
-			*versp = NULL;
-			return;
-		}
-		*lenp = pcieadm_cap_vers_aer_bridge.ppr_len;
-		*versp = &pcieadm_cap_vers_aer_bridge;
+		cap = &pcieadm_cap_aer_bridge;
 	}
 
 	return (pcieadm_cap_info_vers(walkp, cap, off, versp, lenp, subcap));
@@ -5663,7 +5807,8 @@ static const pcieadm_pci_cap_t pcieadm_pcie_caps[] = {
 	    { { 0, 0x4, pcieadm_cap_null } } },
 	{ PCIE_EXT_CAP_ID_AER, "aer", "Advanced Error Reporting",
 	    pcieadm_cap_info_aer, { { 1, 0x38, pcieadm_cap_aer_v1 },
-	    { 2, 0x48, pcieadm_cap_aer_v2 } } },
+	    { 2, 0x48, pcieadm_cap_aer_v2 },
+	    { 3, 0x60, pcieadm_cap_aer_v3 } } },
 	{ PCIE_EXT_CAP_ID_VC, "vc", "Virtual Channel", pcieadm_cap_info_vers,
 	    { { 0x1, 0x1c, pcieadm_cap_vc } } },
 	{ PCIE_EXT_CAP_ID_SER, "sn", "Serial Number", pcieadm_cap_info_vers,
