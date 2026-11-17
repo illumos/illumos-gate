@@ -24,7 +24,7 @@
  *
  * Copyright 2011 Nexenta Systems, Inc. All rights reserved.
  * Copyright 2019 Joyent, Inc.
- * Copyright 2024 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 /* Copyright (c) 1990 Mentat Inc. */
 
@@ -2919,8 +2919,9 @@ ip_fanout_v4(mblk_t *mp, ipha_t *ipha, ip_recv_attr_t *ira)
 		ipha_t		*inner_ipha;
 
 		/*
-		 * Handle self-encapsulated packets (IP-in-IP where
-		 * the inner addresses == the outer addresses).
+		 * We usually reach here post-IPsec with self-encapsulated
+		 * protected packets. Sometimes we reach here with iptun ones
+		 * as well. BE CAREFUL - malicious packets can tickle here.
 		 */
 		if ((uchar_t *)ipha + ip_hdr_length + sizeof (ipha_t) >
 		    mp->b_wptr) {
@@ -2964,11 +2965,35 @@ ip_fanout_v4(mblk_t *mp, ipha_t *ipha, ip_recv_attr_t *ira)
 			goto iptun;
 		}
 
+
+		boolean_t secure_case = !!(ira->ira_flags & IRAF_IPSEC_SECURE);
+		if (!secure_case || (ira->ira_flags & IRAF_IPSEC_DECAPS)) {
+			/*
+			 * If we reach here, either:
+			 *
+			 * 1.)	Somebody is sending self-encapsulated packets
+			 *	without AH/ESP to begin with (not-secure).
+			 *
+			 * or
+			 *
+			 * 2.)	The inner packet has multiple inside layers of
+			 *	self-encapsulation (post-IPsec case of #1).
+			 *
+			 * Either way, DROP IT, and the ip-self-encap-drop
+			 * probe will indicate which reason.
+			 */
+			DTRACE_PROBE2(ip__self__encap__drop, ipha_t *, ipha,
+			    boolean_t, secure_case);
+			BUMP_MIB(ill->ill_ip_mib, ipIfStatsInDiscards);
+			ip_drop_input("ipIfStatsInDiscards", mp, ill);
+			freemsg(mp);
+			return;
+		}
+
 		/*
-		 * Self-encapsulated tunnel packet. Remove
-		 * the outer IP header and fanout again.
-		 * We also need to make sure that the inner
-		 * header is pulled up until options.
+		 * IPsec processed self-encapsulated tunnel packet. Remove the
+		 * outer IP header and fanout again.  We also need to make
+		 * sure that the inner header is pulled up for all options.
 		 */
 		mp->b_rptr = (uchar_t *)inner_ipha;
 		ipha = inner_ipha;
@@ -3020,45 +3045,19 @@ ip_fanout_v4(mblk_t *mp, ipha_t *ipha, ip_recv_attr_t *ira)
 				return;
 			}
 		}
-		if (!(ira->ira_flags & IRAF_IPSEC_SECURE)) {
-			/*
-			 * This means that somebody is sending
-			 * Self-encapsualted packets without AH/ESP.
-			 *
-			 * Send this packet to find a tunnel endpoint.
-			 * if I can't find one, an ICMP
-			 * PROTOCOL_UNREACHABLE will get sent.
-			 */
-			protocol = ipha->ipha_protocol;
-			ira->ira_protocol = protocol;
-			goto iptun;
-		}
 
-		/* Update based on removed IP header */
-		ira->ira_ip_hdr_length = ip_hdr_length;
-		ira->ira_pktlen = ntohs(ipha->ipha_length);
-
-		if (ira->ira_flags & IRAF_IPSEC_DECAPS) {
-			/*
-			 * This packet is self-encapsulated multiple
-			 * times. We don't want to recurse infinitely.
-			 * To keep it simple, drop the packet.
-			 */
-			BUMP_MIB(ill->ill_ip_mib, ipIfStatsInDiscards);
-			ip_drop_input("ipIfStatsInDiscards", mp, ill);
-			freemsg(mp);
-			return;
-		}
-		ASSERT(ira->ira_flags & IRAF_IPSEC_SECURE);
+		/* In case we come back around here, stop it next time. */
 		ira->ira_flags |= IRAF_IPSEC_DECAPS;
 
+		/* This call updates ira's pktlen, hdr_length, and protocol. */
 		ip_input_post_ipsec(mp, ira);
 		return;
 	}
 
-	iptun:	/* IPPROTO_ENCAPS that is not self-encapsulated */
+iptun:
 	case IPPROTO_IPV6:
 		/* iptun will verify trusted label */
+		ASSERT(protocol == IPPROTO_IPV6 || protocol == IPPROTO_ENCAP);
 		connp = ipcl_classify_v4(mp, protocol, ip_hdr_length,
 		    ira, ipst);
 		if (connp != NULL) {
