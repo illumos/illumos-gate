@@ -22,6 +22,7 @@
 /*
  * Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 /*
@@ -54,6 +55,7 @@
 #include <c2/audit_kevents.h>
 #include <c2/audit_record.h>
 #include <sys/strsubr.h>
+#include <sys/strsun.h>
 #include <sys/tihdr.h>
 #include <sys/tiuser.h>
 #include <sys/timod.h>
@@ -1473,7 +1475,8 @@ audit_sock(
 {
 	int32_t    len;
 	int32_t    offset;
-	struct sockaddr_in *sock_data;
+	size_t msglen = MBLKL(mp);
+	struct sockaddr_in sock_data;
 	struct T_conn_req *conn_req;
 	struct T_conn_ind *conn_ind;
 	struct T_unitdata_req *unitdata_req;
@@ -1542,11 +1545,13 @@ audit_sock(
 	 */
 	switch (type) {
 	case T_CONN_REQ:	/* connection request */
-		conn_req = (struct T_conn_req *)mp->b_rptr;
-		if (conn_req->DEST_offset < sizeof (struct T_conn_req))
+		if (msglen < sizeof (*conn_req))
 			return;
+		conn_req = (struct T_conn_req *)mp->b_rptr;
 		offset = conn_req->DEST_offset;
 		len = conn_req->DEST_length;
+		if (offset < (t_scalar_t)sizeof (*conn_req))
+			return;
 		estate = kctx->auk_ets[AUE_SOCKCONNECT];
 		if (amask.as_success & estate || amask.as_failure & estate) {
 			tad->tad_event = AUE_SOCKCONNECT;
@@ -1555,11 +1560,13 @@ audit_sock(
 			return;
 		}
 	case T_CONN_IND:	 /* connectionless receive request */
-		conn_ind = (struct T_conn_ind *)mp->b_rptr;
-		if (conn_ind->SRC_offset < sizeof (struct T_conn_ind))
+		if (msglen < sizeof (*conn_ind))
 			return;
+		conn_ind = (struct T_conn_ind *)mp->b_rptr;
 		offset = conn_ind->SRC_offset;
 		len = conn_ind->SRC_length;
+		if (offset < (t_scalar_t)sizeof (*conn_ind))
+			return;
 		estate = kctx->auk_ets[AUE_SOCKACCEPT];
 		if (amask.as_success & estate || amask.as_failure & estate) {
 			tad->tad_event = AUE_SOCKACCEPT;
@@ -1568,11 +1575,13 @@ audit_sock(
 			return;
 		}
 	case T_UNITDATA_REQ:	 /* connectionless send request */
-		unitdata_req = (struct T_unitdata_req *)mp->b_rptr;
-		if (unitdata_req->DEST_offset < sizeof (struct T_unitdata_req))
+		if (msglen < sizeof (*unitdata_req))
 			return;
+		unitdata_req = (struct T_unitdata_req *)mp->b_rptr;
 		offset = unitdata_req->DEST_offset;
 		len = unitdata_req->DEST_length;
+		if (offset < (t_scalar_t)sizeof (*unitdata_req))
+			return;
 		estate = kctx->auk_ets[AUE_SOCKSEND];
 		if (amask.as_success & estate || amask.as_failure & estate) {
 			tad->tad_event = AUE_SOCKSEND;
@@ -1581,11 +1590,13 @@ audit_sock(
 			return;
 		}
 	case T_UNITDATA_IND:	 /* connectionless receive request */
-		unitdata_ind = (struct T_unitdata_ind *)mp->b_rptr;
-		if (unitdata_ind->SRC_offset < sizeof (struct T_unitdata_ind))
+		if (msglen < sizeof (*unitdata_ind))
 			return;
+		unitdata_ind = (struct T_unitdata_ind *)mp->b_rptr;
 		offset = unitdata_ind->SRC_offset;
 		len = unitdata_ind->SRC_length;
+		if (offset < (t_scalar_t)sizeof (*unitdata_ind))
+			return;
 		estate = kctx->auk_ets[AUE_SOCKRECEIVE];
 		if (amask.as_success & estate || amask.as_failure & estate) {
 			tad->tad_event = AUE_SOCKRECEIVE;
@@ -1598,19 +1609,19 @@ audit_sock(
 	}
 
 	/*
-	 * we are only interested in tcp stream connections,
-	 * not unix domain stuff
+	 * Only record complete IPv4 socket addresses within the protocol block.
 	 */
-	if ((len < 0) || (len > sizeof (struct sockaddr_in))) {
+	if (len < 0 || offset < 0 || len != sizeof (sock_data) ||
+	    offset > msglen || len > msglen - offset) {
 		tad->tad_event = AUE_GETMSG;
 		return;
 	}
-	/* skip over TPI header and point to the ip address */
-	sock_data = (struct sockaddr_in *)((char *)mp->b_rptr + offset);
+	/* The supplied offset may be misaligned, so copy the socket address. */
+	bcopy(mp->b_rptr + offset, &sock_data, sizeof (sock_data));
 
-	switch (sock_data->sin_family) {
+	switch (sock_data.sin_family) {
 	case AF_INET:
-		au_write(&(tad->tad_ad), au_to_sock_inet(sock_data));
+		au_write(&(tad->tad_ad), au_to_sock_inet(&sock_data));
 		break;
 	default:	/* reset to AUE_PUTMSG if not a inet request */
 		tad->tad_event = AUE_GETMSG;
