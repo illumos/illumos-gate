@@ -640,6 +640,13 @@ parse_if(struct configinfo *list, char *argvec[], int argcount)
 	if (argcount != 0)
 		logmsg(LOG_ERR, "Trailing text <%s> ignored\n", argvec[0]);
 	check_if_var_consistency(pi->pi_config, save, sizeof (save));
+	/*
+	 * Apply any per-interface overrides to the stateless / stateful
+	 * tracking flags, which are used to determine whether to start
+	 * DHCPv6 on an interface, for example.
+	 */
+	pi->pi_stateless = pi->pi_StatelessAddrConf;
+	pi->pi_stateful = pi->pi_StatefulAddrConf;
 }
 
 static void
