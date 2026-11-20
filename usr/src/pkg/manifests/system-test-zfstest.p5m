@@ -588,6 +588,10 @@ file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_002_pos mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_003_pos mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_004_pos mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_005_pos mode=0555
+file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_read_child_error \
+    mode=0555
+file path=opt/zfs-tests/tests/functional/cli_root/zdb/zdb_read_missing_top \
+    mode=0555
 dir  path=opt/zfs-tests/tests/functional/cli_root/zfs
 file path=opt/zfs-tests/tests/functional/cli_root/zfs/cleanup mode=0555
 file path=opt/zfs-tests/tests/functional/cli_root/zfs/setup mode=0555

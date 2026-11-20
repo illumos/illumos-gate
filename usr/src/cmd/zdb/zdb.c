@@ -27,6 +27,7 @@
  * Copyright (c) 2017, 2018 Lawrence Livermore National Security, LLC.
  * Copyright 2017 RackTop Systems.
  * Copyright 2026 Edgecast Cloud LLC.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <stdio.h>
@@ -5984,6 +5985,16 @@ name:
 	return (NULL);
 }
 
+/*
+ * zio_vdev_child_io() doesn't propagate the child's error to its parent;
+ * the done callback has to collect it.
+ */
+static void
+zdb_read_block_child_done(zio_t *zio)
+{
+	*(int *)zio->io_private = zio->io_error;
+}
+
 /* ARGSUSED */
 static int
 random_get_pseudo_bytes_cb(void *buf, size_t len, void *unused)
@@ -6026,7 +6037,7 @@ zdb_read_block(char *thing, spa_t *spa)
 	void *lbuf, *buf;
 	const char *s, *vdev;
 	char *p, *dup, *flagstr;
-	int i, error;
+	int i, error, child_error = 0;
 
 	dup = strdup(thing);
 	s = strtok(dup, ":");
@@ -6106,7 +6117,7 @@ zdb_read_block(char *thing, spa_t *spa)
 
 	DVA_SET_VDEV(&dva[0], vd->vdev_id);
 	DVA_SET_OFFSET(&dva[0], offset);
-	DVA_SET_GANG(&dva[0], !!(flags & ZDB_FLAG_GBH));
+	DVA_SET_GANG(&dva[0], 0);
 	DVA_SET_ASIZE(&dva[0], vdev_psize_to_asize(vd, psize));
 
 	BP_SET_BIRTH(bp, TXG_INITIAL, TXG_INITIAL);
@@ -6121,7 +6132,7 @@ zdb_read_block(char *thing, spa_t *spa)
 	BP_SET_BYTEORDER(bp, ZFS_HOST_BYTEORDER);
 
 	spa_config_enter(spa, SCL_STATE, FTAG, RW_READER);
-	zio = zio_root(spa, NULL, NULL, 0);
+	zio = zio_root(spa, NULL, NULL, ZIO_FLAG_CANFAIL);
 
 	if (vd == vd->vdev_top) {
 		/*
@@ -6136,13 +6147,14 @@ zdb_read_block(char *thing, spa_t *spa)
 		 */
 		zio_nowait(zio_vdev_child_io(zio, bp, vd, offset, pabd,
 		    psize, ZIO_TYPE_READ, ZIO_PRIORITY_SYNC_READ,
-		    ZIO_FLAG_DONT_CACHE | ZIO_FLAG_DONT_QUEUE |
-		    ZIO_FLAG_DONT_PROPAGATE | ZIO_FLAG_DONT_RETRY |
-		    ZIO_FLAG_CANFAIL | ZIO_FLAG_RAW | ZIO_FLAG_OPTIONAL,
-		    NULL, NULL));
+		    ZIO_FLAG_DONT_CACHE | ZIO_FLAG_DONT_PROPAGATE |
+		    ZIO_FLAG_DONT_RETRY | ZIO_FLAG_CANFAIL | ZIO_FLAG_RAW,
+		    zdb_read_block_child_done, &child_error));
 	}
 
 	error = zio_wait(zio);
+	if (error == 0)
+		error = child_error;
 	spa_config_exit(spa, SCL_STATE, FTAG);
 
 	if (error) {
@@ -6568,12 +6580,24 @@ main(int argc, char **argv)
 		} else {
 			zdb_set_skip_mmp(target);
 			error = open_objset(target, DMU_OST_ANY, FTAG, &os);
+			if (error == 0)
+				spa = dmu_objset_spa(os);
 		}
 	}
 	nvlist_free(policy);
 
 	if (error)
 		fatal("can't open '%s': %s", target, strerror(error));
+
+	/*
+	 * Set the pool failure mode to panic in order to prevent the pool
+	 * from suspending.  A suspended I/O will have no way to resume and
+	 * can prevent the zdb(8) command from terminating as expected.
+	 * Leave a pool with missing top-level vdevs at the "continue" that
+	 * spa_load() forced, so reads of those vdevs fail with ENXIO.
+	 */
+	if (spa != NULL && spa->spa_missing_tvds == 0)
+		spa->spa_failmode = ZIO_FAILURE_MODE_PANIC;
 
 	argv++;
 	argc--;
