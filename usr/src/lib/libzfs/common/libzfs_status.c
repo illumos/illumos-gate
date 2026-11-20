@@ -71,6 +71,7 @@ static char *zfs_msgid_table[] = {
 	"ZFS-8000-JQ", /* ZPOOL_STATUS_IO_FAILURE_CONTINUE */
 	"ZFS-8000-MM", /* ZPOOL_STATUS_IO_FAILURE_MMP */
 	"ZFS-8000-K4", /* ZPOOL_STATUS_BAD_LOG */
+	"ZFS-8000-ER", /* ZPOOL_STATUS_ERRATA */
 	/*
 	 * The following results have no message ID.
 	 *	ZPOOL_STATUS_UNSUP_FEAT_READ

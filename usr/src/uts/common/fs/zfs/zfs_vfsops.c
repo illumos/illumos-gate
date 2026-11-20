@@ -1394,10 +1394,17 @@ zfs_domount(vfs_t *vfsp, char *osname)
 	uint64_t recordsize, fsid_guid;
 	int error = 0;
 	zfsvfs_t *zfsvfs;
-	boolean_t readonly = vfsp->vfs_flag & VFS_RDONLY ? B_TRUE : B_FALSE;
+	boolean_t readonly;
 
 	ASSERT(vfsp);
 	ASSERT(osname);
+
+	/*
+	 * domount() sets VFS_RDONLY only after VFS_MOUNT() returns, so also
+	 * check the mount option.  The root mount has VFS_RDONLY preset.
+	 */
+	readonly = (vfsp->vfs_flag & VFS_RDONLY) ||
+	    vfs_optionisset(vfsp, MNTOPT_RO, NULL);
 
 	error = zfsvfs_create(osname, readonly, &zfsvfs);
 	if (error)
