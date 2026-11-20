@@ -38,13 +38,14 @@
 function cleanup
 {
 	destroy_pool $POOLNAME
-	rm -rf $FILEDIR
+	rm -rf $FILEDIR $OBJSET_BLK
 }
 
 log_onexit cleanup
 
 FILEDIR="$TEST_BASE_DIR/userspace_incomplete_mac"
 FILEDEV="$FILEDIR/dev"
+OBJSET_BLK="$FILEDIR.objset"
 POOLNAME="testpool$$"
 ENC_SOURCE="$POOLNAME/source"
 ENC_TARGET="$POOLNAME/target"
@@ -55,16 +56,26 @@ OS_FLAGS_OFF=712
 OS_LOCAL_MAC_OFF=752
 
 #
-# Print bytes of the objset_phys_t of an exported pool's dataset, in hex.
+# Read the objset_phys_t block of an exported pool's dataset into a file.
 #
-function objset_bytes # <dataset> <offset> <count>
+function read_objset # <dataset> <file>
 {
 	typeset dva=$(zdb -e -p $FILEDIR -dddd $1 | head -1 | sed -n \
 	    's/.*rootbp DVA\[0\]=<\([0-9a-f]*:[0-9a-f]*:[0-9a-f]*\)>.*/\1/p')
 
 	[[ -n $dva ]] || log_fail "no rootbp for $1"
-	zdb -e -p $FILEDIR -R $POOLNAME $dva:r | \
-	    od -v -A n -t x1 -j $2 -N $3 | tr -d ' \n'
+	log_must eval "zdb -e -p $FILEDIR -R $POOLNAME $dva:r > $2"
+	# zdb reports read errors on stdout and still exits 0.
+	typeset -i size=$(wc -c < $2) lsize=16#${dva##*:}
+	(( size == lsize )) || log_fail "zdb -R $dva: $(head -c 200 $2)"
+}
+
+#
+# Print bytes of a block read by read_objset, in hex.
+#
+function objset_bytes # <file> <offset> <count>
+{
+	od -v -A n -t x1 -j $2 -N $3 $1 | tr -d ' \n'
 }
 
 log_assert "An objset written while its user accounting is incomplete" \
@@ -109,13 +120,15 @@ log_must zfs set userquota@$QUSER1=50m $ENC_SOURCE
 log_must zpool export $POOLNAME
 
 # 5.
-flags=$(objset_bytes $ENC_SOURCE $OS_FLAGS_OFF 1)
+read_objset $ENC_SOURCE $OBJSET_BLK
+flags=$(objset_bytes $OBJSET_BLK $OS_FLAGS_OFF 1)
 log_note "os_flags low byte: $flags"
-(( (16#$flags & 1) == 0 )) || \
+typeset -i flagbits=16#$flags
+(( (flagbits & 1) == 0 )) || \
 	log_unsupported "user accounting finished before the pool was exported"
-mac=$(objset_bytes $ENC_SOURCE $OS_LOCAL_MAC_OFF 32)
+mac=$(objset_bytes $OBJSET_BLK $OS_LOCAL_MAC_OFF 32)
 log_note "os_local_mac: $mac"
-[[ ${#mac} -eq 64 ]] || log_fail "couldn't read the local MAC"
+(( ${#mac} == 64 )) || log_fail "couldn't read the local MAC"
 [[ $mac != +(0) ]] || \
 	log_fail "local MAC was zeroed while user accounting was incomplete"
 

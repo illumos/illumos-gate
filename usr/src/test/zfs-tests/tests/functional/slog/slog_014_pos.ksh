@@ -72,7 +72,14 @@ for type in "mirror" "raidz" "raidz2"; do
 		log_must zpool scrub $TESTPOOL
 		log_must display_status $TESTPOOL
 
-		log_must wait_for_degraded $TESTPOOL
+		#
+		# fmd degrades the vdev once zfs-diagnosis solves the checksum
+		# case.  Solving compares the new fault with every fault fmd
+		# still remembers (up to 30 days of them), which takes tens of
+		# seconds on a system that has run the test suite for a while,
+		# so allow more than wait_for_degraded's default.
+		#
+		log_must wait_for_degraded $TESTPOOL 120
 
 		zpool status -v $TESTPOOL | grep logs | \
 			grep "DEGRADED" 2>&1 >/dev/null
