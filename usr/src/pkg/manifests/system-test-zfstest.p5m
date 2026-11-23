@@ -2646,6 +2646,7 @@ file path=opt/zfs-tests/tests/functional/migration/migration_012_pos mode=0555
 file path=opt/zfs-tests/tests/functional/migration/setup mode=0555
 dir  path=opt/zfs-tests/tests/functional/mmap
 file path=opt/zfs-tests/tests/functional/mmap/cleanup mode=0555
+file path=opt/zfs-tests/tests/functional/mmap/mmap_inactive_unmount mode=0555
 file path=opt/zfs-tests/tests/functional/mmap/mmap_read_001_pos mode=0555
 file path=opt/zfs-tests/tests/functional/mmap/mmap_write_001_pos mode=0555
 file path=opt/zfs-tests/tests/functional/mmap/setup mode=0555

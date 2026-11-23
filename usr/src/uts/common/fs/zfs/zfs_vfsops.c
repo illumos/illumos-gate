@@ -2179,6 +2179,7 @@ static int
 zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting)
 {
 	znode_t	*zp;
+	zilog_t	*zilog;
 
 	zfs_unlinked_drain_stop_wait(zfsvfs);
 
@@ -2195,12 +2196,19 @@ zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting)
 	}
 
 	/*
-	 * Close the zil. NB: Can't close the zil while zfs_inactive
-	 * threads are blocked as zil_close can call zfs_inactive.
+	 * Close the zil.  zfs_inactive() writes out and logs dirty pages
+	 * holding only z_teardown_inactive_lock, so clear z_log under that
+	 * lock first: a page write either logs before the zil is closed, or
+	 * isn't logged and is synced below.  Don't hold the lock across
+	 * zil_close(): vnodes that it releases go inactive in the pool's
+	 * single vnrele taskq thread (zfs_get_done()), which would wait there.
 	 */
-	if (zfsvfs->z_log) {
-		zil_close(zfsvfs->z_log);
+	zilog = zfsvfs->z_log;
+	if (zilog != NULL) {
+		rw_enter(&zfsvfs->z_teardown_inactive_lock, RW_WRITER);
 		zfsvfs->z_log = NULL;
+		rw_exit(&zfsvfs->z_teardown_inactive_lock);
+		zil_close(zilog);
 	}
 
 	rw_enter(&zfsvfs->z_teardown_inactive_lock, RW_WRITER);
