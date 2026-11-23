@@ -4900,8 +4900,9 @@ zfs_putpage(vnode_t *vp, offset_t off, size_t len, int flags, cred_t *cr,
 	}
 out:
 	rangelock_exit(lr);
-	if ((flags & B_ASYNC) == 0 ||
-	    zfsvfs->z_os->os_sync == ZFS_SYNC_ALWAYS) {
+	/* A snapshot has no ZIL, and its pages are never dirty. */
+	if (zfsvfs->z_log != NULL && ((flags & B_ASYNC) == 0 ||
+	    zfsvfs->z_os->os_sync == ZFS_SYNC_ALWAYS)) {
 		int cerror = zil_commit(zfsvfs->z_log, zp->z_id);
 		if (error == 0)
 			error = cerror;
