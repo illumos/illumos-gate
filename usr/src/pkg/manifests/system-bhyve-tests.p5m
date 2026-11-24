@@ -54,6 +54,7 @@ file path=opt/bhyve-tests/tests/kdev/vatpit_freq mode=0555
 file path=opt/bhyve-tests/tests/kdev/vhpet_freq mode=0555
 file path=opt/bhyve-tests/tests/kdev/vlapic_freq mode=0555
 file path=opt/bhyve-tests/tests/kdev/vlapic_freq_periodic mode=0555
+file path=opt/bhyve-tests/tests/kdev/vlapic_intr_dest mode=0555
 file path=opt/bhyve-tests/tests/kdev/vlapic_mmio_access mode=0555
 file path=opt/bhyve-tests/tests/kdev/vlapic_msr_access mode=0555
 file path=opt/bhyve-tests/tests/kdev/vlapic_x2apic_mode mode=0555
@@ -84,6 +85,7 @@ dir  path=opt/bhyve-tests/tests/vmm
 file path=opt/bhyve-tests/tests/vmm/auto_destruct mode=0555
 file path=opt/bhyve-tests/tests/vmm/check_iommu mode=0555
 file path=opt/bhyve-tests/tests/vmm/cpuid_ioctl mode=0555
+file path=opt/bhyve-tests/tests/vmm/cpuid_legacy_topology mode=0555
 file path=opt/bhyve-tests/tests/vmm/cpuset_size mode=0555
 file path=opt/bhyve-tests/tests/vmm/datarw_constraints mode=0555
 file path=opt/bhyve-tests/tests/vmm/datarw_msrs mode=0555

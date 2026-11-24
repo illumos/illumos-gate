@@ -67,6 +67,8 @@
 #define	REDIR_ENTRIES	32
 #define	RTBL_RO_BITS	((uint64_t)(IOART_REM_IRR | IOART_DELIVS))
 
+#define	IOART_HI_INTFMT	0x00010000	/* Interrupt Format */
+
 struct ioapic_stats {
 	uint64_t	is_interrupts;
 	uint64_t	is_saturate_low;
@@ -114,6 +116,17 @@ vioapic_send_intr(struct vioapic *vioapic, int pin)
 		return;
 	}
 
+	/*
+	 * As with MSIs (see lapic_intr_msi()), we don't emulate an IOMMU and
+	 * thus don't support remappale entries.  Drop the interrupt before
+	 * Remote IRR is set, as no EOI will follow to clear it.
+	 */
+	if ((high & IOART_HI_INTFMT) != 0) {
+		DTRACE_PROBE2(vioapic__remappable, struct vioapic *, vioapic,
+		    int, pin);
+		return;
+	}
+
 	phys = ((low & IOART_DESTMOD) == IOART_DESTPHY);
 	delmode = low & IOART_DELMOD;
 	level = low & IOART_TRGRLVL ? true : false;
@@ -127,6 +140,15 @@ vioapic_send_intr(struct vioapic *vioapic, int pin)
 
 	vector = low & IOART_INTVEC;
 	dest = high >> APIC_ID_SHIFT;
+	/*
+	 * Ideally we'd just call lapic_intr_msi() here with the
+	 * constructed MSI instead of interpreting it for ourselves.
+	 * But until/unless we support emulated IOMMUs with interrupt
+	 * remapping, interpretation is simple. We just need to mask
+	 * in the Extended Destination ID bits for the 15-bit
+	 * enlightenment (http://david.woodhou.se/ExtDestId.pdf)
+	 */
+	dest |= ((high & APIC_EXT_ID_MASK) >> APIC_EXT_ID_SHIFT) << 8;
 	vlapic_deliver_intr(vioapic->vm, level, dest, phys, delmode, vector);
 	vioapic->stats.is_interrupts++;
 }

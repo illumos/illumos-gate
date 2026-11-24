@@ -96,7 +96,7 @@ void vlapic_deliver_intr(struct vm *vm, bool level, uint32_t dest, bool phys,
     int delmode, int vec);
 
 void vlapic_calcdest(struct vm *vm, vcpuset_t *dmask, uint32_t dest, bool phys,
-    bool lowprio, bool x2apic_dest);
+    bool lowprio, bool x2apic_bcast);
 
 void vlapic_set_cr8(struct vlapic *vlapic, uint64_t val);
 uint64_t vlapic_get_cr8(const struct vlapic *vlapic);

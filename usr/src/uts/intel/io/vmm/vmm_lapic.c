@@ -43,7 +43,7 @@
  */
 
 #include <sys/cdefs.h>
-
+#include <sys/bitext.h>
 #include <sys/param.h>
 #include <sys/systm.h>
 
@@ -61,6 +61,7 @@
 #define	MSI_X86_ADDR_BASE	0xfee00000
 #define	MSI_X86_ADDR_RH		0x00000008	/* Redirection Hint */
 #define	MSI_X86_ADDR_LOG	0x00000004	/* Destination Mode */
+#define	MSI_X86_ADDR_IF		0x00000010	/* Interrupt Format */
 
 int
 lapic_set_intr(struct vcpu *vcpu, int vector, bool level)
@@ -117,6 +118,14 @@ lapic_intr_msi(struct vm *vm, uint64_t addr, uint64_t msg)
 	}
 
 	/*
+	 * We don't emulate an IOMMU so reject any messages with the
+	 * remappable-format bit set.
+	 */
+	if ((addr & MSI_X86_ADDR_IF) != 0) {
+		return (-1);
+	}
+
+	/*
 	 * Extract the x86-specific fields from the MSI addr/msg params
 	 * according to the Intel Arch spec, Vol3 Ch 10.
 	 *
@@ -126,8 +135,27 @@ lapic_intr_msi(struct vm *vm, uint64_t addr, uint64_t msg)
 	 * Certain kinds of interrupt broadcasts (physical or logical-clustered
 	 * for destination 0xff) are prohibited when the redirection hint bit is
 	 * set for a given message.  Those edge cases are ignored for now.
+	 *
+	 * Even with x2APIC, an MSI address has traditionally encoded the
+	 * destination APIC ID with just 8 bits (19:12).  Rather, one must use
+	 * Interrupt Remapping to support APIC IDs above 255 via an IOMMU,
+	 * along with a new MSI message format: instead of encoding an ID,
+	 * there's an index into a remapping table that can express the full
+	 * 32-bit x2APIC ID.
+	 *
+	 * With hypervisor support, a compatible guest can make use of existing
+	 * reserved bits in the MSI address to encode a 15-bit Extended
+	 * Destination ID without requiring an IOMMU:
+	 *
+	 *   DestID[14:0] = Addr[19:12] | (Addr[11:5] << 8)
+	 *
+	 * This is supported across KVM, Hyper-V and Xen with a variety of
+	 * guests.
+	 *
+	 * http://david.woodhou.se/ExtDestId.pdf
 	 */
-	dest = (addr >> 12) & 0xff;
+	dest = bitx32(addr, 19, 12);
+	dest |= bitx32(addr, 11, 5) << 8;
 	phys = (addr & MSI_X86_ADDR_LOG) == 0;
 	delmode = msg & APIC_DELMODE_MASK;
 	vec = msg & 0xff;

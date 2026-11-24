@@ -55,7 +55,7 @@ main(int argc, char *argv[])
 	if (!cpu_vendor_intel()) {
 		(void) fprintf(stderr, "CPU is not Intel\n");
 		(void) printf("%s\tSKIP\n", test_suite_name);
-		exit(4);	/* signal a "SKIP" to the testing framework */
+		exit(EXIT_SKIP);
 	}
 
 	ctx = test_initialize(test_suite_name);

@@ -33,6 +33,7 @@
 #include <sys/vmm_dev.h>
 #include <vmmapi.h>
 
+#include "common.h"
 #include "in_guest.h"
 
 
@@ -288,6 +289,23 @@ test_fail_vmexit(const struct vm_exit *vexit)
 }
 
 void
+test_skip_msg(const char *fmt, ...)
+{
+	va_list ap;
+
+	assert(test_name != NULL);
+
+	va_start(ap, fmt);
+	(void) vfprintf(stderr, fmt, ap);
+	va_end(ap);
+
+	(void) printf("SKIP %s\n", test_name);
+
+	test_cleanup(false);
+	exit(EXIT_SKIP);
+}
+
+void
 test_pass(void)
 {
 	assert(test_name != NULL);
@@ -460,8 +478,8 @@ test_setup_vcpu(struct vcpu *vcpu, uint64_t rip, uint64_t rsp)
 	int err;
 
 	err = vm_activate_cpu(vcpu);
-	if (err != 0 && err != EBUSY) {
-		return (err);
+	if (err != 0 && errno != EBUSY) {
+		return (errno);
 	}
 
 	/*

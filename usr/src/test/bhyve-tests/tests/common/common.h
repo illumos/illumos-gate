@@ -28,4 +28,10 @@ bool cpu_vendor_intel(void);
 
 #define	PROT_ALL	(PROT_READ | PROT_WRITE | PROT_EXEC)
 
+/*
+ * Exit status which indicates to the test runner that a test can't run on this
+ * system and shouldn't be treated as a pass or fail (STF_UNSUPPORTED).
+ */
+#define	EXIT_SKIP	4
+
 #endif /* _COMMON_H_ */

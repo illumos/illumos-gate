@@ -19,6 +19,7 @@ PROG =	vpmtmr_freq \
 	vhpet_freq \
 	vlapic_freq \
 	vlapic_freq_periodic \
+	vlapic_intr_dest \
 	vlapic_mmio_access \
 	vlapic_msr_access \
 	vlapic_x2apic_mode \

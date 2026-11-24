@@ -27,6 +27,7 @@ void test_fail(void);
 void test_fail_errno(int err, const char *msg);
 void test_fail_msg(const char *fmt, ...);
 void test_fail_vmexit(const struct vm_exit *vexit);
+void test_skip_msg(const char *fmt, ...);
 void test_pass(void);
 const char *test_msg_get(struct vmctx *);
 void test_msg_print(struct vmctx *);

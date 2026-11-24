@@ -122,6 +122,7 @@
 #define	CPUID_0000_000F	(0xF)
 #define	CPUID_0000_0010	(0x10)
 #define	CPUID_0000_0015	(0x15)
+#define	CPUID_0000_001F	(0x1F)
 #define	CPUID_8000_0000	(0x80000000)
 #define	CPUID_8000_0001	(0x80000001)
 #define	CPUID_8000_0002	(0x80000002)
@@ -133,8 +134,14 @@
 #define	CPUID_8000_001D	(0x8000001D)
 #define	CPUID_8000_001E	(0x8000001E)
 #define	CPUID_8000_0020	(0x80000020)
+#define	CPUID_8000_0026	(0x80000026)
 
-#define	CPUID_VM_HIGH	0x40000000
+#define	CPUID_VM_SIGNATURE	0x40000000
+#define	CPUID_BHYVE_FEATURES	0x40000001
+#define	CPUID_VM_HIGH		CPUID_BHYVE_FEATURES
+
+/* Features advertised in CPUID_BHYVE_FEATURES %eax */
+#define	CPUID_BHYVE_FEAT_EXT_DEST_ID	(1UL << 0) /* MSI Extended Dest ID */
 
 static const struct vcpu_cpuid_entry cpuid_empty_entry = { 0 };
 
@@ -572,7 +579,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 	if (cpu_exthigh != 0 && func >= 0x80000000) {
 		if (func > cpu_exthigh)
 			func = cpu_exthigh;
-	} else if (func >= 0x40000000) {
+	} else if (func >= CPUID_VM_SIGNATURE) {
 		if (func > CPUID_VM_HIGH)
 			func = CPUID_VM_HIGH;
 	} else if (func > cpu_high) {
@@ -797,7 +804,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			regs[0] = vcpu_id;
 			threads = MIN(0xFF, threads - 1);
 			regs[1] = (threads << 8) |
-			    (vcpu_id >> log2(threads + 1));
+			    ((vcpu_id >> log2(threads + 1)) & 0xff);
 			/*
 			 * XXX Bhyve topology cannot yet represent >1 node per
 			 * processor.
@@ -824,6 +831,25 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			regs[3] = 0;
 			break;
 
+		case CPUID_8000_0026:
+			/*
+			 * Extended CPU Topology on AMD.  Same format and
+			 * enumerated the same way as 0Bh but also provides
+			 * Complex and CCD topology information.  Guests will
+			 * prefer this when available over 0Bh so let's not
+			 * just pass through the host's values.  Since our
+			 * topology currently only covers threads/cores/sockets,
+			 * we gain nothing over 0Bh.
+			 */
+			if (!vmm_is_svm())
+				goto default_leaf;
+
+			regs[0] = 0;
+			regs[1] = 0;
+			regs[2] = 0;
+			regs[3] = 0;
+			break;
+
 		case CPUID_0000_0001:
 			do_cpuid(1, regs);
 
@@ -831,10 +857,13 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			VERIFY0(error);
 
 			/*
-			 * Override the APIC ID only in ebx
+			 * Override the 8-bit Initial APIC ID only in ebx.
+			 * This truncates for vCPUs above 255 with the full
+			 * 32-bit ID provided in the extended topology leaves.
 			 */
 			regs[1] &= ~(CPUID_LOCAL_APIC_ID);
-			regs[1] |= (vcpu_id << CPUID_0000_0001_APICID_SHIFT);
+			regs[1] |= ((uint32_t)(vcpu_id & 0xff) <<
+			    CPUID_0000_0001_APICID_SHIFT);
 
 			/*
 			 * Don't expose VMX, SpeedStep, TME or SMX capability.
@@ -895,7 +924,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			    &maxcpus);
 			logical_cpus = threads * cores;
 			regs[1] &= ~CPUID_HTT_CORES;
-			regs[1] |= (logical_cpus & 0xff) << 16;
+			regs[1] |= MIN(logical_cpus, 0xff) << 16;
 			regs[3] |= CPUID_HTT;
 			break;
 
@@ -923,7 +952,7 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 				level = (regs[0] >> 5) & 0x7;
 				if (level >= 3)
 					logical_cpus *= cores;
-				regs[0] |= (logical_cpus - 1) << 14;
+				regs[0] |= MIN(logical_cpus - 1, 0xfff) << 14;
 			}
 			break;
 
@@ -989,42 +1018,37 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 
 		case CPUID_0000_000B:
 			/*
-			 * Intel processor topology enumeration
+			 * Extended topology enumeration leaf supported on both
+			 * Intel and AMD.
 			 */
-			if (vmm_is_intel()) {
-				vm_get_topology(vm, &sockets, &cores, &threads,
-				    &maxcpus);
-				if (param == 0) {
-					logical_cpus = threads;
-					width = log2(logical_cpus);
-					level = CPUID_TYPE_SMT;
-					x2apic_id = vcpu_id;
-				}
-
-				if (param == 1) {
-					logical_cpus = threads * cores;
-					width = log2(logical_cpus);
-					level = CPUID_TYPE_CORE;
-					x2apic_id = vcpu_id;
-				}
-
-				if (param >= 2) {
-					width = 0;
-					logical_cpus = 0;
-					level = 0;
-					x2apic_id = 0;
-				}
-
-				regs[0] = width & 0x1f;
-				regs[1] = logical_cpus & 0xffff;
-				regs[2] = (level << 8) | (param & 0xff);
-				regs[3] = x2apic_id;
-			} else {
-				regs[0] = 0;
-				regs[1] = 0;
-				regs[2] = 0;
-				regs[3] = 0;
+			vm_get_topology(vm, &sockets, &cores, &threads,
+			    &maxcpus);
+			if (param == 0) {
+				logical_cpus = threads;
+				width = log2(logical_cpus);
+				level = CPUID_TYPE_SMT;
+				x2apic_id = vcpu_id;
 			}
+
+			if (param == 1) {
+				logical_cpus = threads * cores;
+				width = log2(logical_cpus);
+				level = CPUID_TYPE_CORE;
+				x2apic_id = vcpu_id;
+			}
+
+			if (param >= 2) {
+				width = 0;
+				logical_cpus = 0;
+				level = 0;
+				x2apic_id = 0;
+			}
+
+			regs[0] = width & 0x1f;
+			regs[1] = logical_cpus & 0xffff;
+			regs[2] = (level << 8) | (param & 0xff);
+			regs[3] = x2apic_id;
+
 			break;
 
 		case CPUID_0000_000D:
@@ -1108,11 +1132,37 @@ legacy_emulate_cpuid(struct vcpu *vcpu, uint32_t *eax, uint32_t *ebx,
 			regs[3] = 0;
 			break;
 
-		case 0x40000000:
+		case CPUID_0000_001F:
+			/*
+			 * V2 Extended Topology Enumeration leaf on Intel.
+			 * Same format and enumerated the same way as 0Bh but
+			 * also provides Module, Tile and Die topology
+			 * information.  Guests will prefer this when available
+			 * over 0Bh so let's not just pass through the host's
+			 * values.  Since our topology currently only covers
+			 * threads/cores/sockets, we gain nothing over 0Bh.
+			 */
+			if (!vmm_is_intel())
+				goto default_leaf;
+
+			regs[0] = 0;
+			regs[1] = 0;
+			regs[2] = 0;
+			regs[3] = 0;
+			break;
+
+		case CPUID_VM_SIGNATURE:
 			regs[0] = CPUID_VM_HIGH;
 			bcopy(bhyve_id, &regs[1], 4);
 			bcopy(bhyve_id + 4, &regs[2], 4);
 			bcopy(bhyve_id + 8, &regs[3], 4);
+			break;
+
+		case CPUID_BHYVE_FEATURES:
+			regs[0] = CPUID_BHYVE_FEAT_EXT_DEST_ID;
+			regs[1] = 0;
+			regs[2] = 0;
+			regs[3] = 0;
 			break;
 
 		default:

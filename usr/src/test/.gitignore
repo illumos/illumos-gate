@@ -68,6 +68,7 @@ bhyve-tests/tests/kdev/payload_vatpit_freq
 bhyve-tests/tests/kdev/payload_vhpet_freq
 bhyve-tests/tests/kdev/payload_vlapic_freq
 bhyve-tests/tests/kdev/payload_vlapic_freq_periodic
+bhyve-tests/tests/kdev/payload_vlapic_intr_dest
 bhyve-tests/tests/kdev/payload_vlapic_mmio_access
 bhyve-tests/tests/kdev/payload_vlapic_msr_access
 bhyve-tests/tests/kdev/payload_vlapic_x2apic_mode
@@ -80,6 +81,7 @@ bhyve-tests/tests/kdev/vatpit_freq
 bhyve-tests/tests/kdev/vhpet_freq
 bhyve-tests/tests/kdev/vlapic_freq
 bhyve-tests/tests/kdev/vlapic_freq_periodic
+bhyve-tests/tests/kdev/vlapic_intr_dest
 bhyve-tests/tests/kdev/vlapic_mmio_access
 bhyve-tests/tests/kdev/vlapic_msr_access
 bhyve-tests/tests/kdev/vlapic_x2apic_mode
@@ -98,6 +100,7 @@ bhyve-tests/tests/viona/rx_delivery
 bhyve-tests/tests/vmm/auto_destruct
 bhyve-tests/tests/vmm/check_iommu
 bhyve-tests/tests/vmm/cpuid_ioctl
+bhyve-tests/tests/vmm/cpuid_legacy_topology
 bhyve-tests/tests/vmm/cpuset_size
 bhyve-tests/tests/vmm/datarw_constraints
 bhyve-tests/tests/vmm/datarw_msrs

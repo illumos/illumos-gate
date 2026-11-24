@@ -531,7 +531,11 @@ num_vcpus_allowed(struct vmctx *ctx, struct vcpu *vcpu)
 
 	error = vm_get_topology(ctx, &sockets, &cores, &threads, &maxcpus);
 	if (error == 0)
-		return (maxcpus);
+		/*
+		 * Regardless of what the kernel vmm reports, cbhyve does not
+		 * currently support more than 255 vCPUs.
+		 */
+		return (MIN(maxcpus, 255));
 	else
 		return (1);
 }

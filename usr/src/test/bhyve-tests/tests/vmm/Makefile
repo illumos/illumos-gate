@@ -27,6 +27,7 @@ PROG =	mem_partial \
 	self_destruct \
 	drv_hold \
 	cpuid_ioctl \
+	cpuid_legacy_topology \
 	cpuset_size \
 	default_capabs \
 	datarw_constraints \

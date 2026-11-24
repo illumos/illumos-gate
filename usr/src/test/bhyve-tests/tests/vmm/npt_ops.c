@@ -10,7 +10,7 @@
  */
 
 /*
- * Copyright 2024 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <stdio.h>
@@ -49,7 +49,7 @@ check_vmm_capability(const char *tname)
 			(void) fprintf(stderr,
 			    "VMM lacks dirty page tracking capability");
 			(void) printf("%s\tSKIP\n", tname);
-			exit(EXIT_SUCCESS);
+			exit(EXIT_SKIP);
 		}
 		err(EXIT_FAILURE, "could not create VM");
 	}

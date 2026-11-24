@@ -24,6 +24,7 @@ user = root
 tests = [
 	'auto_destruct',
 	'cpuid_ioctl',
+	'cpuid_legacy_topology',
 	'cpuset_size',
 	'datarw_constraints',
 	'datarw_msrs',
@@ -53,6 +54,7 @@ tests = [
 	'vhpet_freq',
 	'vlapic_freq',
 	'vlapic_freq_periodic',
+	'vlapic_intr_dest',
 	'vlapic_mmio_access',
 	'vlapic_msr_access',
 	'vlapic_x2apic_mode',
