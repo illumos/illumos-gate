@@ -14,6 +14,7 @@
 #
 # Copyright (c) 2017 by Lawrence Livermore National Security, LLC.
 # Copyright (c) 2023 by Findity AB
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/tests/functional/rsend/rsend.kshlib
@@ -26,9 +27,9 @@
 #
 # Strategy:
 # 1. Create a new encrypted filesystem
-# 2. Create file f1 as the first object in some block (here object 128)
+# 2. Create file f1 as the first object in a dnode block
 # 3. Take snapshot A
-# 4. Create file f2 as the second object in the same block (here object 129)
+# 4. Create file f2 as the second object in the same block
 # 5. Delete f1
 # 6. Take snapshot B
 # 7. Receive a full raw encrypted send of A
@@ -36,24 +37,33 @@
 #
 verify_runnable "both"
 
-function create_object_with_num
+#
+# Reuse one CPU's dnode allocation chunk across the snapshot: bind to the CPU
+# the test is already bound to, if any, or else to the first on-line CPU.
+#
+cpu=$(pbind -q $$ | awk '$NF ~ /^[0-9]+$/ { print $NF }')
+[[ -n $cpu ]] || cpu=$(psrinfo | awk '$2 == "on-line" { print $1; exit }')
+log_must pbind -b $cpu $$
+
+function create_object_with_offset
 {
 	file=$1
-	num=$2
+	offset=$2
 
+	# A dnode block holds 32 legacy-sized objects.
 	tries=100
 	for ((i=0; i<$tries; i++)); do
 		touch $file
 		onum=$(ls -li $file | awk '{print $1}')
 
-		if [[ $onum -ne $num ]] ; then
+		if [[ $((onum % 32)) -ne $offset ]] ; then
 			rm -f $file
 		else
 			break
 		fi
 	done
 	if [[ $i -eq $tries ]]; then
-		log_fail "Failed to create object with number $num"
+		log_fail "Failed to create object with block offset $offset"
 	fi
 }
 
@@ -74,9 +84,12 @@ log_must eval "echo 'password' > $keyfile"
 log_must zfs create -o xattr=on -o dnodesize=legacy -o encryption=on \
 	-o keyformat=passphrase -o keylocation=file://$keyfile $POOL/$sendds
 
-create_object_with_num $f1 128
+create_object_with_offset $f1 0
+first_object=$onum
 log_must zfs snap $POOL/$sendds@A
-create_object_with_num $f2 129
+create_object_with_offset $f2 1
+log_must test $onum -eq $((first_object + 1))
+log_note "Using objects $first_object and $onum"
 log_must rm $f1
 log_must zfs snap $POOL/$sendds@B
 
