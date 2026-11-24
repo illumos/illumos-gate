@@ -1308,7 +1308,6 @@ zfs_get_data(void *arg, uint64_t gen, lr_write_t *lr, char *buf,
 			error = dmu_read(os, object, offset, size, buf,
 			    DMU_READ_NO_PREFETCH);
 		}
-		ASSERT(error == 0 || error == ENOENT);
 	} else { /* indirect write */
 		/*
 		 * Have to lock the whole block to ensure when it's

@@ -17,14 +17,17 @@
 #
 # DESCRIPTION:
 #	fsync must not return success for a write whose ZIL record could not
-#	be built because zl_get_data() failed with an unexpected error (here
-#	ECKSUM from reading the file data back) before the txg holding the
-#	write has synced.
+#	be built because zl_get_data() failed reading the file data back
+#	before the txg holding the write has synced.  This is tested for both
+#	an indirect (WR_INDIRECT) and an immediate (WR_NEED_COPY) record.
 #
 # STRATEGY:
 #	1. Create a file system with primarycache=metadata, so a file block
-#	   is evicted from memory as soon as spa_sync has written it, and
-#	   logbias=throughput, so writes are logged as WR_INDIRECT records.
+#	   is evicted from memory as soon as spa_sync has written it.  With
+#	   logbias=throughput a write is logged as a WR_INDIRECT record; with
+#	   logbias=latency, a small write is logged as a WR_NEED_COPY record.
+#	   Compression is off, so that a small block is not embedded in its
+#	   block pointer.
 #	   Create its ZIL with an fsync, so that zil_create() (which waits
 #	   for a txg sync) does not run later.
 #	2. Overwrite a block of a file without syncing it.
@@ -39,18 +42,12 @@
 #	   fsync must not return before the txg holding the write has synced.
 #	6. Clear the injection and verify the file data.
 #
-#	The immediate (WR_NEED_COPY) case is not tested: zfs_get_data()
-#	asserts that dmu_read() returns only 0 or ENOENT, so it panics a
-#	DEBUG kernel before zil_lwb_commit() sees the error.
-#
 
 . $STF_SUITE/include/libtest.shlib
 
 verify_runnable "global"
 
 DISK=${DISKS%% *}
-FILE=/$TESTPOOL/$TESTFS/file
-RECSIZE=131072
 DELAY_MS=1000
 typeset sync_pid=""
 
@@ -89,43 +86,57 @@ function fsync_file # file
 	python -c "import os; os.fsync(os.open('$1', os.O_RDONLY))"
 }
 
-function check_file # file
+function check_file # file length
 {
 	python -c "import sys; \
-	    sys.exit(open('$1', 'rb').read() != b'B' * $RECSIZE)"
+	    sys.exit(open('$1', 'rb').read() != b'B' * $2)"
 }
 
-log_assert "fsync waits for the txg when zl_get_data() fails unexpectedly"
+#
+# Run the test on a new file system whose writes of a recsize block are
+# logged as the given kind of record.
+#
+function test_get_data_error # fs logbias recsize
+{
+	typeset fs=$1 logbias=$2 recsize=$3
+	typeset file=/$fs/file
+
+	log_note "logbias=$logbias recordsize=$recsize"
+	log_must zfs create -o logbias=$logbias -o primarycache=metadata \
+	    -o recordsize=$recsize -o compression=off $fs
+	log_must write_file /$fs/zil 0 512 x fsync
+	log_must write_file $file 0 $recsize A
+	sync_pool $TESTPOOL
+
+	log_must write_file $file 0 $recsize B
+	log_must zinject -t data -e checksum -f 100 $file
+	log_must zinject -d $DISK -D $DELAY_MS:100 $TESTPOOL
+	zpool sync $TESTPOOL &
+	sync_pid=$!
+	sleep $((DELAY_MS * 4 / 1000))
+
+	set -- $(pool_txgs $TESTPOOL)
+	typeset -i txg=$1 synced=$2
+	log_note "syncing txg $txg, last synced txg $synced"
+	((txg > synced)) || log_fail "no txg sync in progress"
+
+	log_must fsync_file $file
+	set -- $(pool_txgs $TESTPOOL)
+	synced=$2
+	log_note "last synced txg after fsync: $synced"
+	((synced >= txg)) || log_fail "fsync returned before txg $txg synced"
+
+	log_must zinject -c all
+	wait $sync_pid
+	sync_pid=""
+	log_must check_file $file $recsize
+}
+
+log_assert "fsync waits for the txg when zl_get_data() fails to read data"
 log_onexit cleanup
 
 log_must zpool create -f $TESTPOOL $DISK
-log_must zfs create -o logbias=throughput -o primarycache=metadata \
-    -o recordsize=$RECSIZE $TESTPOOL/$TESTFS
-log_must write_file /$TESTPOOL/$TESTFS/zil 0 512 x fsync
-log_must write_file $FILE 0 $RECSIZE A
-sync_pool $TESTPOOL
+test_get_data_error $TESTPOOL/indirect throughput 131072
+test_get_data_error $TESTPOOL/immediate latency 4096
 
-log_must write_file $FILE 0 $RECSIZE B
-log_must zinject -t data -e checksum -f 100 $FILE
-log_must zinject -d $DISK -D $DELAY_MS:100 $TESTPOOL
-zpool sync $TESTPOOL &
-sync_pid=$!
-sleep $((DELAY_MS * 4 / 1000))
-
-set -- $(pool_txgs $TESTPOOL)
-typeset -i txg=$1 synced=$2
-log_note "syncing txg $txg, last synced txg $synced"
-((txg > synced)) || log_fail "no txg sync in progress"
-
-log_must fsync_file $FILE
-set -- $(pool_txgs $TESTPOOL)
-synced=$2
-log_note "last synced txg after fsync: $synced"
-((synced >= txg)) || log_fail "fsync returned before txg $txg synced"
-
-log_must zinject -c all
-wait $sync_pid
-sync_pid=""
-log_must check_file $FILE
-
-log_pass "fsync waits for the txg when zl_get_data() fails unexpectedly"
+log_pass "fsync waits for the txg when zl_get_data() fails to read data"
