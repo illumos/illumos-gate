@@ -92,6 +92,7 @@ static int zfs_statvfs(vfs_t *vfsp, struct statvfs64 *statp);
 static int zfs_vget(vfs_t *vfsp, vnode_t **vpp, fid_t *fidp);
 static void zfs_freevfs(vfs_t *vfsp);
 static int zfs_syncfs(vfs_t *vfsp, uint64_t flags, cred_t *cr);
+static int zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting);
 
 static const fs_operation_def_t zfs_vfsops_template[] = {
 	VFSNAME_MOUNT,		{ .vfs_mount = zfs_mount },
@@ -1252,6 +1253,14 @@ zfsvfs_create_impl(zfsvfs_t **zfvp, zfsvfs_t *zfsvfs, objset_t *os)
 	return (0);
 }
 
+static void
+zfsvfs_set_user(zfsvfs_t *zfsvfs)
+{
+	mutex_enter(&zfsvfs->z_os->os_user_ptr_lock);
+	dmu_objset_set_user(zfsvfs->z_os, zfsvfs);
+	mutex_exit(&zfsvfs->z_os->os_user_ptr_lock);
+}
+
 static int
 zfsvfs_setup(zfsvfs_t *zfsvfs, boolean_t mounting)
 {
@@ -1326,11 +1335,11 @@ zfsvfs_setup(zfsvfs_t *zfsvfs, boolean_t mounting)
 	}
 
 	/*
-	 * Set the objset user_ptr to track its zfsvfs.
+	 * Set the objset user_ptr to track its zfsvfs.  A mount does this
+	 * once it can no longer fail.
 	 */
-	mutex_enter(&zfsvfs->z_os->os_user_ptr_lock);
-	dmu_objset_set_user(zfsvfs->z_os, zfsvfs);
-	mutex_exit(&zfsvfs->z_os->os_user_ptr_lock);
+	if (!mounting)
+		zfsvfs_set_user(zfsvfs);
 
 	return (0);
 }
@@ -1469,20 +1478,31 @@ zfs_domount(vfs_t *vfsp, char *osname)
 		xattr_changed_cb(zfsvfs, pval);
 		zfsvfs->z_issnap = B_TRUE;
 		zfsvfs->z_os->os_sync = ZFS_SYNC_DISABLED;
-
-		mutex_enter(&zfsvfs->z_os->os_user_ptr_lock);
-		dmu_objset_set_user(zfsvfs->z_os, zfsvfs);
-		mutex_exit(&zfsvfs->z_os->os_user_ptr_lock);
 	} else {
-		error = zfsvfs_setup(zfsvfs, B_TRUE);
+		if ((error = zfsvfs_setup(zfsvfs, B_TRUE)) != 0)
+			goto out;
 	}
 
 	/* cache the root vnode for this mount */
 	znode_t *rootzp;
-	if (error = zfs_zget(zfsvfs, zfsvfs->z_root, &rootzp)) {
+	if ((error = zfs_zget(zfsvfs, zfsvfs->z_root, &rootzp)) != 0) {
+		/*
+		 * Tear the file system down as an unmount would: it may have
+		 * property callbacks registered, an open log, an unlinked
+		 * drain in progress, and name cache entries from log replay.
+		 */
+		(void) dnlc_purge_vfsp(vfsp, 0);
+		VERIFY0(zfsvfs_teardown(zfsvfs, B_TRUE));
 		goto out;
 	}
 	zfsvfs->z_rootdir = ZTOV(rootzp);
+
+	/*
+	 * Only now that the mount can't fail, let getzfsvfs() find this
+	 * zfsvfs_t.  Its callers hold the vfs, but a failed mount frees the
+	 * zfsvfs_t, and domount() frees the vfs whatever its hold count.
+	 */
+	zfsvfs_set_user(zfsvfs);
 
 	if (!zfsvfs->z_issnap)
 		zfsctl_create(zfsvfs);
@@ -2258,8 +2278,12 @@ zfsvfs_teardown(zfsvfs_t *zfsvfs, boolean_t unmounting)
 		rw_exit(&zfsvfs->z_teardown_inactive_lock);
 		rrm_exit(&zfsvfs->z_teardown_lock, FTAG);
 
-		/* Drop the cached root vp now that it is safe */
-		VN_RELE(vp);
+		/*
+		 * Drop the cached root vp now that it is safe.  A mount that
+		 * couldn't read its root directory has none.
+		 */
+		if (vp != NULL)
+			VN_RELE(vp);
 	}
 
 	/*
