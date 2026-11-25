@@ -27,6 +27,7 @@
 
 #
 # Copyright (c) 2012, 2016 by Delphix. All rights reserved.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
@@ -43,6 +44,14 @@
 #
 
 verify_runnable "both"
+
+function cleanup
+{
+	snapexists $TESTPOOL/$TESTFS@$TESTSNAP && \
+		destroy_dataset $TESTPOOL/$TESTFS@$TESTSNAP
+}
+
+log_onexit cleanup
 
 log_assert "'zfs rename' should fail with bad option, null target dataset and" \
 		"too long target dataset name."

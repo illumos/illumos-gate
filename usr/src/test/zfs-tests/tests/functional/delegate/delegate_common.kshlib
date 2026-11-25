@@ -55,6 +55,13 @@ function cleanup_user_group
 #
 function restore_root_datasets
 {
+	# verify_fs_promote can leave $ROOT_TESTFS a clone of the clone it
+	# promoted. Promote it back, so that the destroy below removes that
+	# clone too.
+	if datasetexists "$ROOT_TESTFS" && \
+	    [[ $(get_prop origin "$ROOT_TESTFS") != "-" ]]; then
+		log_must zfs promote "$ROOT_TESTFS"
+	fi
 	destroy_dataset "$ROOT_TESTFS" "-Rf"
 	log_must zfs create $ROOT_TESTFS
 

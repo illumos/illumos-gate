@@ -27,6 +27,7 @@
 
 #
 # Copyright (c) 2012, 2016 by Delphix. All rights reserved.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
@@ -66,7 +67,7 @@ function cleanup
 		awk '{print $1}' | grep / ); do
 		found=false
 		i=0
-		while (( $i < ${#existed_fs[*]} )); do
+		while (( i < ${#existed_fs[*]} )); do
 			if [[ $dset == ${existed_fs[i]} ]]; then
 				found=true
 				break
@@ -81,8 +82,11 @@ function cleanup
 			log_must zfs destroy -f $dset
 		fi
 	done
+
+	$created_vol && destroy_dataset $TESTPOOL/$TESTVOL
 }
 
+created_vol=false
 log_onexit cleanup
 
 log_assert "Verify 'zfs create [-s] [-b <blocksize> ] -V <size> <volume>' fails with" \
@@ -105,8 +109,10 @@ set -A args "$VOLSIZE" "$TESTVOL1" \
 
 set -A options "" "-s"
 
-datasetexists $TESTPOOL/$TESTVOL || \
-		log_must zfs create -V $VOLSIZE $TESTPOOL/$TESTVOL
+if ! datasetexists $TESTPOOL/$TESTVOL; then
+	log_must zfs create -V $VOLSIZE $TESTPOOL/$TESTVOL
+	created_vol=true
+fi
 
 set -A existed_fs $(zfs list -H | awk '{print $1}' | grep / )
 
@@ -126,7 +132,7 @@ while (( i < ${#options[*]} )); do
 	done
 
 	j=0
-	while (( $j < ${#RW_VOL_PROP[*]} )); do
+	while (( j < ${#RW_VOL_PROP[*]} )); do
 		log_mustnot zfs create ${options[$i]} -o ${RW_VOL_PROP[j]} \
 		    -o ${RW_VOL_PROP[j]} -V $VOLSIZE $TESTPOOL/$TESTVOL1
 		log_mustnot zfs create -p ${options[$i]} -o ${RW_VOL_PROP[j]} \
@@ -135,7 +141,7 @@ while (( i < ${#options[*]} )); do
 	done
 
 	j=0
-	while (( $j < ${#FS_ONLY_PROP[*]} )); do
+	while (( j < ${#FS_ONLY_PROP[*]} )); do
 		log_mustnot zfs create ${options[$i]} -o ${FS_ONLY_PROP[j]} \
 		    -V $VOLSIZE $TESTPOOL/$TESTVOL1
 		log_mustnot zfs create -p ${options[$i]} -o ${FS_ONLY_PROP[j]} \

@@ -25,6 +25,7 @@
 
 #
 # Copyright (c) 2013, 2016 by Delphix. All rights reserved.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
@@ -50,11 +51,12 @@ verify_runnable "global"
 # Make sure we clean up properly
 function cleanup {
 
-	if [ $( ismounted /tmp/ufs.$$ ufs ) ]
-	then
+	if ismounted /tmp/ufs.$$ ufs; then
 		log_must umount /tmp/ufs.$$
-		log_must rm -rf /tmp/ufs.$$
 	fi
+	log_must rm -rf /tmp/ufs.$$
+	datasetexists $TESTPOOL/$TESTFS/zvol && \
+		log_must zfs destroy $TESTPOOL/$TESTFS/zvol
 }
 
 log_assert "Files from ufs,tmpfs with xattrs copied to zfs retain xattr info."

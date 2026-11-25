@@ -12,11 +12,21 @@
 
 #
 # Copyright (c) 2018 by Delphix. All rights reserved.
+# Copyright 2026 Oxide Computer Company
 #
 
 . $STF_SUITE/include/libtest.shlib
 
 verify_runnable "global"
+
+function cleanup
+{
+	# libzfs_input_check does not destroy all that it creates.
+	datasetexists $TESTPOOL/test-fs && \
+		destroy_dataset $TESTPOOL/test-fs -R
+}
+
+log_onexit cleanup
 
 #
 # DESCRIPTION:
