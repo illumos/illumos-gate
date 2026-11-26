@@ -49,14 +49,16 @@ main(int argc, char *argv[])
 	struct vcpu *vcpu;
 	int err;
 
-	ctx = test_initialize(test_suite_name);
-
-	/* Bail out early on non-Intel. */
+	/*
+	 * Bail out early on non-Intel, before test_initialize() creates a VM.
+	 */
 	if (!cpu_vendor_intel()) {
 		(void) fprintf(stderr, "CPU is not Intel\n");
 		(void) printf("%s\tSKIP\n", test_suite_name);
-		exit(EXIT_SUCCESS);
+		exit(4);	/* signal a "SKIP" to the testing framework */
 	}
+
+	ctx = test_initialize(test_suite_name);
 
 	if ((vcpu = vm_vcpu_open(ctx, 0)) == NULL) {
 		test_fail_errno(errno, "Could not open vcpu0");
