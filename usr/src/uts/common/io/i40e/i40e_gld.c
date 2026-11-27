@@ -14,7 +14,7 @@
  * Copyright 2022 Joyent, Inc.
  * Copyright 2017 Tegile Systems, Inc.  All rights reserved.
  * Copyright 2020 Ryan Zezeski
- * Copyright 2020 RackTop Systems, Inc.
+ * Copyright 2020-2026 RackTop Systems, Inc.
  * Copyright 2025 Oxide Computer Company
  */
 
@@ -656,12 +656,12 @@ i40e_transceiver_read(void *arg, uint_t id, uint_t page, void *buf,
 	}
 
 	/*
-	 * Make sure we have a sufficiently new firmware version to run this
-	 * command. This was introduced in firmware API 1.7. This is apparently
-	 * only supported on the XL710 MAC, not the XL722.
+	 * Module reads use the admin queue PHY register access command. The
+	 * common code decides whether the MAC and firmware support it when the
+	 * admin queue is initialized: XL710-class devices need firmware API 1.7
+	 * or later and X722 devices need API 1.9 or later.
 	 */
-	if (hw->mac.type != I40E_MAC_XL710 || hw->aq.api_maj_ver != 1 ||
-	    hw->aq.api_min_ver < 7) {
+	if ((hw->flags & I40E_HW_FLAG_AQ_PHY_ACCESS_CAPABLE) == 0) {
 		mutex_exit(&i40e->i40e_general_lock);
 		return (ENOTSUP);
 	}
