@@ -791,10 +791,12 @@ static struct expression *strip_expr_helper(struct expression *expr, bool set_pa
 		}
 		return expr;
 	case EXPR_CALL:
-		if (sym_name_is("__builtin_expect", expr->fn) ||
-		    sym_name_is("__builtin_bswap16", expr->fn) ||
-		    sym_name_is("__builtin_bswap32", expr->fn) ||
-		    sym_name_is("__builtin_bswap64", expr->fn)) {
+		/*
+		 * Don't strip __builtin_bswap*() here: the swapped value is
+		 * not the argument's value, and stripping it hides the call
+		 * from the assignment hooks.
+		 */
+		if (sym_name_is("__builtin_expect", expr->fn)) {
 			expr = get_argument_from_call_expr(expr->args, 0);
 			return strip_expr_helper(expr, set_parent);
 		}
