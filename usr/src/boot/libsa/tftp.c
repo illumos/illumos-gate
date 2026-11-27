@@ -230,18 +230,21 @@ recvtftp(struct iodesc *d, void **pkt, void **payload, time_t tleft,
 		*payload = t;
 		return (got);
 	}
-	case ERROR:
-		if ((unsigned)ntohs(t->th_code) > TFTP_MAX_ERRCODE) {
-			printf("illegal tftp error %d\n", ntohs(t->th_code));
+	case ERROR: {
+		ushort_t code = ntohs(t->th_code);
+
+		if (code > TFTP_MAX_ERRCODE) {
+			printf("illegal tftp error %u\n", code);
 			errno = EIO;
 		} else {
 #ifdef TFTP_DEBUG
-			printf("tftp-error %d\n", ntohs(t->th_code));
+			printf("tftp-error %u\n", code);
 #endif
-			errno = tftperrors[ntohs(t->th_code)];
+			errno = tftperrors[code];
 		}
 		free(ptr);
 		return (-1);
+	}
 	case OACK: {
 		struct udphdr *uh;
 		int tftp_oack_len;
@@ -276,7 +279,7 @@ recvtftp(struct iodesc *d, void **pkt, void **payload, time_t tleft,
 	}
 	default:
 #ifdef TFTP_DEBUG
-		printf("tftp type %d not handled\n", ntohs(t->th_opcode));
+		printf("tftp type %u not handled\n", ntohs(t->th_opcode));
 #endif
 		free(ptr);
 		return (-1);
