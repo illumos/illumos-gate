@@ -694,15 +694,34 @@ pci_viona_control_mac(struct vqueue_info *vq, const virtio_net_ctrl_hdr_t *hdr,
 		free(mtab);
 		break;
 	}
-	case VIRTIO_NET_CTRL_MAC_ADDR_SET:
+	case VIRTIO_NET_CTRL_MAC_ADDR_SET: {
+		static const uint8_t zero_mac[ETHERADDRL] = { 0 };
+		uint8_t mac[ETHERADDRL];
+
 		/*
-		 * VIRTIO_F_CTRL_MAC_ADDR is not offered. Which addresses a
-		 * link may use is host policy, and viona would apply a
-		 * replacement to the VNIC itself, where it would outlive the
-		 * guest, so the request is refused.
+		 * Some guests need us to offer VIRTIO_F_CTRL_MAC_ADDR before
+		 * they will bring up an interface. We allow them to set the
+		 * address to the value we already have and reject actual
+		 * changes. An all-zero address, which some guests set to clear
+		 * the address when an interface is brought down, is also
+		 * accepted and has no effect.
 		 */
-		DPRINTF("viona: ctrl MAC addr set refused");
-		return (VIRTIO_NET_CQ_ERR);
+		if (!iov_bunch_copy(iob, mac, sizeof (mac))) {
+			EPRINTLN("viona: bad control MAC address data");
+			return (VIRTIO_NET_CQ_ERR);
+		}
+		if (memcmp(mac, zero_mac, ETHERADDRL) == 0) {
+			DPRINTF("viona: ctrl MAC addr clear request (ignored)");
+			return (VIRTIO_NET_CQ_OK);
+		}
+		if (memcmp(mac, sc->vsc_macaddr, ETHERADDRL) != 0) {
+			DPRINTF("viona: ctrl MAC addr set to %s refused",
+			    ether_ntoa((struct ether_addr *)mac));
+			return (VIRTIO_NET_CQ_ERR);
+		}
+		DPRINTF("viona: ctrl MAC addr set to link address");
+		return (VIRTIO_NET_CQ_OK);
+	}
 	default:
 		EPRINTLN("viona: unrecognised MAC control cmd %u",
 		    hdr->vnch_command);
@@ -1494,6 +1513,7 @@ pci_viona_get_hv_features(void *vsc, bool modern)
 	value |= VIRTIO_NET_F_MTU;
 	value |= VIRTIO_NET_F_CTRL_VQ;
 	value |= VIRTIO_NET_F_CTRL_RX;
+	value |= VIRTIO_F_CTRL_MAC_ADDR;
 	value |= VIRTIO_NET_F_MQ;
 	if (modern)
 		value |= VIRTIO_NET_F_SPEED_DUPLEX;
