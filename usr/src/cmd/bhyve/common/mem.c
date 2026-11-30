@@ -312,12 +312,15 @@ register_mem_int(struct mmio_rb_tree *rbt, struct mem_range *memp)
 		mrp->mr_base = memp->base;
 		mrp->mr_end = memp->base + memp->size - 1;
 		pthread_rwlock_wrlock(&mmio_rwlock);
-		if (mmio_rb_lookup(rbt, memp->base, &entry) != 0)
+		/*
+		 * mmio_rb_add() detects a range which overlaps an existing one
+		 * but which starts outside of it. One which starts within an
+		 * existing range must be rejected here.
+		 */
+		if (mmio_rb_lookup(rbt, memp->base, &entry) == 0)
+			err = EEXIST;
+		else
 			err = mmio_rb_add(rbt, mrp);
-#ifndef	__FreeBSD__
-		else /* smatch warn: possible memory leak of 'mrp' */
-			free(mrp);
-#endif
 		perror = pthread_rwlock_unlock(&mmio_rwlock);
 #ifdef	__FreeBSD__
 		assert(perror == 0);
