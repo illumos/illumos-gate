@@ -898,15 +898,22 @@ pci_viona_poll_thread(void *param)
 				if (!VIONA_INTR_TEST(&vipm, i))
 					continue;
 				entries--;
+				/*
+				 * Clear the pending state before raising the
+				 * interrupt. viona only signals a ring which
+				 * is not already pending, so clearing it
+				 * afterwards would lose any interrupt raised
+				 * in between.
+				 */
+				if (ioctl(fd, VNA_IOC_RING_INTR_CLR, i) != 0) {
+					WPRINTF("ioctl viona vq %d intr "
+					    "clear failed %d", i, errno);
+				}
 				if (do_msix) {
 					pci_generate_msix(sc->vsc_vs.vs_pi,
 					    sc->vsc_queues[i].vq_msix_idx);
 				} else {
 					assert_lintr = true;
-				}
-				if (ioctl(fd, VNA_IOC_RING_INTR_CLR, i) != 0) {
-					WPRINTF("ioctl viona vq %d intr "
-					    "clear failed %d", i, errno);
 				}
 			}
 			if (assert_lintr) {
@@ -956,7 +963,16 @@ pci_viona_ring_init(void *vsc, uint64_t pfn, bool modern)
 
 	if (error != 0) {
 		WPRINTF("ioctl viona ring 0x%x init failed %d", qnum, errno);
+		return;
 	}
+
+	/*
+	 * Initialising the ring clears its MSI-X configuration in viona. A
+	 * guest may have already assigned the queue a vector, so pass the
+	 * configuration down again. Otherwise viona would never deliver the
+	 * ring's interrupts directly.
+	 */
+	pci_viona_ring_set_msix(sc, qnum);
 }
 
 static int
