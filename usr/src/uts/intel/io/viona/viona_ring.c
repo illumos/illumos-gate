@@ -1083,28 +1083,11 @@ vq_map_indir_desc_bufs(viona_vring_t *ring, const struct virtio_desc *desc,
 	int err = 0;
 
 	for (;;) {
-		const uint64_t indir_gpa =
+		struct virtio_desc vp;
+		uint64_t gpa =
 		    desc->vd_addr + (indir_next * sizeof (struct virtio_desc));
-		const uint64_t indir_page = indir_gpa & VQ_PGMASK;
-
-		/*
-		 * Get a mapping for the page that the next indirect descriptor
-		 * resides in, if has not already been done.
-		 */
-		if (indir_page != buf_gpa) {
-			if (vmp != NULL) {
-				vmm_drv_page_release(vmp);
-			}
-			vmp = vq_page_hold(ring, indir_page, false);
-			if (vmp == NULL) {
-				VIONA_PROBE_BAD_RING_ADDR(ring, indir_page);
-				VIONA_RING_STAT_INCR(ring, bad_ring_addr);
-				err = EFAULT;
-				break;
-			}
-			buf_gpa = indir_page;
-			buf = vmm_drv_page_readable(vmp);
-		}
+		uint8_t *dst = (uint8_t *)&vp;
+		size_t resid = sizeof (vp);
 
 		/*
 		 * A copy of the indirect descriptor is made here, rather than
@@ -1112,13 +1095,40 @@ vq_map_indir_desc_bufs(viona_vring_t *ring, const struct virtio_desc *desc,
 		 * erroneous guest writes to the descriptor from fooling the
 		 * flags/bounds verification through a race.
 		 *
-		 * While indirect descriptors do not have the same alignment
-		 * requirements as those residing in the virtqueue itself, we
-		 * are not concerned about unaligned access while viona remains
-		 * x86-only.
+		 * Indirect descriptors have no alignment requirement, so one
+		 * may straddle a page boundary and be copied in two parts.
 		 */
-		struct virtio_desc vp = *(const struct virtio_desc *)
-		    (buf + (indir_gpa - indir_page));
+		while (resid > 0) {
+			const uint64_t page = gpa & VQ_PGMASK;
+			const size_t off = gpa & VQ_PGOFF;
+			const size_t len = MIN(resid, VQ_PGSZ - off);
+
+			/*
+			 * Get a mapping for the page that the next indirect
+			 * descriptor resides in, if has not already been done.
+			 */
+			if (page != buf_gpa) {
+				if (vmp != NULL)
+					vmm_drv_page_release(vmp);
+				vmp = vq_page_hold(ring, page, false);
+				if (vmp == NULL) {
+					VIONA_PROBE_BAD_RING_ADDR(ring, page);
+					VIONA_RING_STAT_INCR(ring,
+					    bad_ring_addr);
+					err = EFAULT;
+					break;
+				}
+				buf_gpa = page;
+				buf = vmm_drv_page_readable(vmp);
+			}
+
+			bcopy(buf + off, dst, len);
+			dst += len;
+			gpa += len;
+			resid -= len;
+		}
+		if (err != 0)
+			break;
 
 		if (vp.vd_flags & VRING_DESC_F_INDIRECT) {
 			VIONA_PROBE1(indir_bad_nest, viona_vring_t *, ring);

@@ -94,7 +94,8 @@ tests = [
 	'link_params',
 	'mac_addr',
 	'mac_filters',
-	'rx_delivery'
+	'rx_delivery',
+	'indir_straddle'
 	]
 
 # Tests of userspace mevent system, built from cmd/bhyve

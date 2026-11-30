@@ -73,6 +73,7 @@ file path=opt/bhyve-tests/tests/perf/entry_exit mode=0555
 dir  path=opt/bhyve-tests/tests/viona
 file path=opt/bhyve-tests/tests/viona/cleanup mode=0555
 file path=opt/bhyve-tests/tests/viona/create_delete mode=0555
+file path=opt/bhyve-tests/tests/viona/indir_straddle mode=0555
 file path=opt/bhyve-tests/tests/viona/interface_version mode=0555
 file path=opt/bhyve-tests/tests/viona/link_params mode=0555
 file path=opt/bhyve-tests/tests/viona/mac_addr mode=0555

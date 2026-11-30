@@ -16,7 +16,7 @@ include $(SRC)/cmd/Makefile.cmd.64
 include $(SRC)/test/Makefile.com
 
 PROGS =	interface_version create_delete link_params mac_addr mac_filters \
-	rx_delivery
+	rx_delivery indir_straddle
 
 SCRIPTS =	setup cleanup
 

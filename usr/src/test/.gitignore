@@ -89,6 +89,7 @@ bhyve-tests/tests/kdev/wrmsr_tsc
 bhyve-tests/tests/perf/entry_exit
 bhyve-tests/tests/perf/payload_entry_exit
 bhyve-tests/tests/viona/create_delete
+bhyve-tests/tests/viona/indir_straddle
 bhyve-tests/tests/viona/interface_version
 bhyve-tests/tests/viona/link_params
 bhyve-tests/tests/viona/mac_addr
