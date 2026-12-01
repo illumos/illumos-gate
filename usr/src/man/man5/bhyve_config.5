@@ -27,7 +27,7 @@
 .\" Portions Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
 .\" Portions Copyright 2026 Oxide Computer Company
 .\"
-.Dd November 3, 2026
+.Dd December 1, 2026
 .Dt BHYVE_CONFIG 5
 .Os
 .Sh NAME
@@ -334,6 +334,38 @@ This allows idle guest CPUs to yield the host CPU.
 Force a VM exit when a guest CPU executes the
 .Dv PAUSE
 instruction.
+.El
+.Ss fw_cfg File Settings
+Files to be added to the QEMU fw_cfg interface
+.Pq see Va lpc.fwcfg
+are stored under nodes named
+.Va fwcfg.file. Ns Ar N ,
+where
+.Ar N
+is a non-negative integer.
+Each node contains the following variables:
+.Bl -column "value" "Format" "Default"
+.It Sy Name Ta Sy Format Ta Sy Default Ta Sy Description
+.It Va name Ta string Ta Ta
+The name of the fw_cfg file, at most 55 characters.
+.It Va type Ta string Ta Ta
+The source of the fw_cfg file contents, either
+.Dq string
+or
+.Dq file .
+.It Va value Ta string Ta Ta
+If
+.Va type
+is
+.Dq string ,
+the contents of the fw_cfg file, to which a terminating NUL character is
+added.
+If
+.Va type
+is
+.Dq file ,
+the path of a file whose contents become the contents of the fw_cfg file.
+The file is read when the guest is started.
 .El
 .Sh DEVICE SETTINGS
 Device settings are stored under a device node.
