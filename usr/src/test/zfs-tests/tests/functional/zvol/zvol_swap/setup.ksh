@@ -35,18 +35,6 @@
 
 verify_runnable "global"
 
-# Restart fmd to lower the chances of swap -d failing with ENOMEM.
-log_must svcadm restart svc:/system/fmd:default
-
-for i in $SAVESWAPDEVS ; do
-	log_note "Executing: swap -d $i"
-	swap -d $i >/dev/null 2>&1
-	if [[ $? != 0 ]]; then
-		log_untested "Unable to delete swap device $i because of" \
-				"insufficient RAM"
-	fi
-done
-
 default_zvol_setup $DISK $VOLSIZE
 
 log_pass

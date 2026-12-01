@@ -35,14 +35,6 @@
 
 verify_runnable "global"
 
-log_must swapadd
-for swapdev in $SAVESWAPDEVS
-do
-	if ! is_swap_inuse $swapdev ; then
-		log_must swap -a $swapdev >/dev/null 2>&1
-	fi
-done
-
 voldev=/dev/zvol/dsk/$TESTPOOL/$TESTVOL
 if is_swap_inuse $voldev ; then
 	log_must swap -d $voldev
