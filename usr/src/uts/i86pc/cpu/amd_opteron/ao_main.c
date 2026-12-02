@@ -64,6 +64,15 @@ ao_ms_init(cmi_hdl_t hdl, void **datap)
 	if (ao_ms_support_disable || cmi_hdl_model(hdl) >= ao_model_limit)
 		return (ENOTSUP);
 
+	/*
+	 * Hypervisors (e.g. QEMU's default qemu64 CPU model) may present
+	 * a family 0xf AMD CPU, but the emulated MCA does not follow the
+	 * Opteron layout and there is no Opteron northbridge behind it.
+	 * Leave such CPUs to the generic x86 CPU module.
+	 */
+	if ((get_hwenv() & HW_VIRTUAL) != 0)
+		return (ENOTSUP);
+
 	if (!is_x86_feature(x86_featureset, X86FSET_MCA))
 		return (ENOTSUP);
 
