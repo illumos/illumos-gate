@@ -1995,7 +1995,7 @@ function git_wxfile
 	close(F);
 
 	my $state = 1;		    # 0|comments, 1|files
-	open(F, "git whatchanged --pretty=format:%B $parent..$child |");
+	open(F, "git log --raw --no-merges --pretty=format:%B $parent..$child |");
 	while (<F>) {
 	    chomp;
 	    if (/^:[0-9]{6}/) {
