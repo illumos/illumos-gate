@@ -1349,7 +1349,7 @@ htable_attach(
 			pte = ptep[i];
 		else
 			pte = ((x86pte32_t *)ptep)[i];
-		if (!IN_HYPERVISOR_VA(base) && PTE_ISVALID(pte)) {
+		if (PTE_ISVALID(pte)) {
 			++ht->ht_valid_cnt;
 			if (!PTE_ISPAGE(pte, level)) {
 				htable_attach(hat, base, level - 1,

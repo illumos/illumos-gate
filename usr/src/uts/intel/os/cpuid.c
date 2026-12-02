@@ -2058,13 +2058,6 @@ extern x86_uarchrev_t _cpuid_uarchrev(uint_t, uint_t, uint_t, uint_t);
 extern uint_t _cpuid_vendorstr_to_vendorcode(char *);
 
 /*
- * Apply up various platform-dependent restrictions where the
- * underlying platform restrictions mean the CPU can be marked
- * as less capable than its cpuid instruction would imply.
- */
-#define	platform_cpuid_mangle(vendor, eax, cp)	/* nothing */
-
-/*
  *  Some undocumented ways of patching the results of the cpuid
  *  instruction to permit running Solaris 10 on future cpus that
  *  we don't currently support.  Could be set to non-zero values
@@ -2236,13 +2229,6 @@ get_hwenv(void)
 	return (platform_type);
 }
 
-int
-is_controldom(void)
-{
-	return (0);
-}
-
-
 /*
  * Gather the extended topology information. This should be the same for both
  * AMD leaf 8X26 and Intel leaf 0x1F (though the data interpretation varies).
@@ -2285,7 +2271,6 @@ cpuid_gather_amd_topology_leaves(cpu_t *cpu)
 		cp = &cpi->cpi_extd[8];
 		cp->cp_eax = CPUID_LEAF_EXT_8;
 		(void) __cpuid_insn(cp);
-		platform_cpuid_mangle(cpi->cpi_vendor, CPUID_LEAF_EXT_8, cp);
 	}
 
 	if (is_x86_feature(x86_featureset, X86FSET_TOPOEXT) &&
@@ -3724,7 +3709,6 @@ cpuid_basic_thermal(cpu_t *cpu, uchar_t *featureset)
 	cp->cp_eax = 6;
 	cp->cp_ebx = cp->cp_ecx = cp->cp_edx = 0;
 	(void) __cpuid_insn(cp);
-	platform_cpuid_mangle(cpi->cpi_vendor, 6, cp);
 
 	if (cpi->cpi_vendor != X86_VENDOR_Intel) {
 		return;
@@ -4211,13 +4195,6 @@ cpuid_pass_basic(cpu_t *cpu, void *arg)
 	cp->cp_ecx &= mask_ecx;
 
 	/*
-	 * apply any platform restrictions (we don't call this
-	 * immediately after __cpuid_insn here, because we need the
-	 * workarounds applied above first)
-	 */
-	platform_cpuid_mangle(cpi->cpi_vendor, 1, cp);
-
-	/*
 	 * In addition to ecx and edx, Intel and AMD are storing a bunch of
 	 * instruction set extensions in leaf 7's ebx, ecx, and edx. Note, leaf
 	 * 7 has sub-leaves determined by ecx.
@@ -4567,8 +4544,6 @@ cpuid_pass_basic(cpu_t *cpu, void *arg)
 				}
 			}
 
-			platform_cpuid_mangle(cpi->cpi_vendor, 0x80000001, cp);
-
 			/*
 			 * Compute the additions to the kernel's feature word.
 			 */
@@ -4663,7 +4638,6 @@ cpuid_pass_basic(cpu_t *cpu, void *arg)
 				cp->cp_eax = 4;
 				cp->cp_ecx = 0;
 				(void) __cpuid_insn(cp);
-				platform_cpuid_mangle(cpi->cpi_vendor, 4, cp);
 			}
 			/*FALLTHROUGH*/
 		case X86_VENDOR_AMD:
@@ -4673,8 +4647,6 @@ cpuid_pass_basic(cpu_t *cpu, void *arg)
 			cp = &cpi->cpi_extd[8];
 			cp->cp_eax = CPUID_LEAF_EXT_8;
 			(void) __cpuid_insn(cp);
-			platform_cpuid_mangle(cpi->cpi_vendor, CPUID_LEAF_EXT_8,
-			    cp);
 
 			/*
 			 * AMD uses ebx for some extended functions.
@@ -4876,7 +4848,6 @@ cpuid_pass_extended(cpu_t *cpu, void *_arg __unused)
 			cp->cp_ecx = 0;
 
 		(void) __cpuid_insn(cp);
-		platform_cpuid_mangle(cpi->cpi_vendor, n, cp);
 		switch (n) {
 		case 2:
 			/*
@@ -5203,8 +5174,6 @@ cpuid_pass_extended(cpu_t *cpu, void *_arg __unused)
 	for (n = 2, cp = &cpi->cpi_extd[2]; n < nmax; cp++, n++) {
 		cp->cp_eax = CPUID_LEAF_EXT_0 + n;
 		(void) __cpuid_insn(cp);
-		platform_cpuid_mangle(cpi->cpi_vendor, CPUID_LEAF_EXT_0 + n,
-		    cp);
 		switch (n) {
 		case 2:
 		case 3:
@@ -8122,7 +8091,6 @@ cpuid_pass_ucode(cpu_t *cpu, uchar_t *fset)
 		bzero(&cp, sizeof (cp));
 		cp.cp_eax = CPUID_LEAF_EXT_8;
 		(void) __cpuid_insn(&cp);
-		platform_cpuid_mangle(cpi->cpi_vendor, CPUID_LEAF_EXT_8, &cp);
 		cpi->cpi_extd[8] = cp;
 
 		if (cpi->cpi_xmaxeax < CPUID_LEAF_EXT_21)
@@ -8131,7 +8099,6 @@ cpuid_pass_ucode(cpu_t *cpu, uchar_t *fset)
 		bzero(&cp, sizeof (cp));
 		cp.cp_eax = CPUID_LEAF_EXT_21;
 		(void) __cpuid_insn(&cp);
-		platform_cpuid_mangle(cpi->cpi_vendor, CPUID_LEAF_EXT_21, &cp);
 		cpi->cpi_extd[0x21] = cp;
 		break;
 

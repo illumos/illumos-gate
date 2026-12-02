@@ -468,7 +468,6 @@ _lwp_rtt:
 	/*
 	 * Return to user
 	 */
-	ASSERT_UPCALL_MASK_IS_SET
 	cmpw	$UCS_SEL, REGOFF_CS(%rsp) /* test for native (64-bit) lwp? */
 	je	sys_rtt_syscall
 

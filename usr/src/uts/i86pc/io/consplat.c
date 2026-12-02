@@ -74,7 +74,6 @@ plat_support_serial_kbd_and_ms()
 #define	CONS_TTY		1
 #define	CONS_XXX		2	/* Unused */
 #define	CONS_USBSER		3
-#define	CONS_HYPERVISOR		4
 #define	CONS_SCREEN_GRAPHICS	5
 #endif	/* CONS_INVALID */
 

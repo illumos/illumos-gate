@@ -61,7 +61,6 @@
 #include <util/sscanf.h>
 #include <sys/mach_intr.h>
 #include <sys/bootinfo.h>
-#ifdef XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
 #include <sys/hypervisor.h>
 #include <sys/archsystm.h>
@@ -70,11 +69,6 @@
 #include <public/event_channel.h>
 #include <public/io/xenbus.h>
 #include <sys/x86_archext.h>
-#else
-#include <sys/hypervisor.h>
-#include <sys/evtchn_impl.h>
-#include <sys/xen_mmu.h>
-#endif
 #include <xen/sys/xenbus_impl.h>
 #include <xen/sys/xendev.h>
 
@@ -255,7 +249,6 @@ static int
 xpvd_attach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 {
 	extern void xvdi_watch_devices(int);
-#ifdef XPV_HVM_DRIVER
 	extern dev_info_t *xpv_dip;
 
 	/*
@@ -272,7 +265,6 @@ xpvd_attach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 			return (DDI_FAILURE);
 		}
 	}
-#endif /* XPV_HVM_DRIVER */
 
 	if (ndi_event_alloc_hdl(devi, 0, &xpvd_ndi_event_handle,
 	    NDI_SLEEP) != NDI_SUCCESS) {
@@ -294,13 +286,11 @@ xpvd_attach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 		return (DDI_FAILURE);
 	}
 
-#ifdef XPV_HVM_DRIVER
 	(void) ddi_prop_update_int(DDI_DEV_T_NONE, devi, DDI_NO_AUTODETACH, 1);
 
 	/* Report our version to dom0 */
 	(void) xenbus_printf(XBT_NULL, "guest/xpvd", "version", "%d",
 	    HVMPV_XPVD_VERS);
-#endif /* XPV_HVM_DRIVER */
 
 	/* watch both frontend and backend for new devices */
 	if (DOMAIN_IS_INITDOMAIN(xen_info))
@@ -612,32 +602,10 @@ xpvd_intr_ops(dev_info_t *pdip, dev_info_t *rdip, ddi_intr_op_t intr_op,
 
 	case DDI_INTROP_SETMASK:
 	case DDI_INTROP_CLRMASK:
-#ifdef XPV_HVM_DRIVER
 		return (DDI_ENOTSUP);
-#else
-		/*
-		 * Handle this here
-		 */
-		if (hdlp->ih_type != DDI_INTR_TYPE_FIXED)
-			return (DDI_FAILURE);
-		if (intr_op == DDI_INTROP_SETMASK) {
-			ec_disable_irq(hdlp->ih_vector);
-		} else {
-			ec_enable_irq(hdlp->ih_vector);
-		}
-		break;
-#endif
+
 	case DDI_INTROP_GETPENDING:
-#ifdef XPV_HVM_DRIVER
 		return (DDI_ENOTSUP);
-#else
-		if (hdlp->ih_type != DDI_INTR_TYPE_FIXED)
-			return (DDI_FAILURE);
-		*(int *)result = ec_pending_irq(hdlp->ih_vector);
-		DDI_INTR_NEXDBG((CE_CONT, "xpvd: GETPENDING returned = %x\n",
-		    *(int *)result));
-		break;
-#endif
 
 	case DDI_INTROP_NAVAIL:
 		*(int *)result = 1;

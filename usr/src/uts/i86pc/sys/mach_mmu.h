@@ -133,14 +133,9 @@ extern "C" {
  *             The hat will install them as always set.
  *
  * PT_NOCONSIST - There is no hment entry for this mapping.
- *
- * PT_FOREIGN - used for the hypervisor, check via
- *		(pte & PT_SOFTWARE) >= PT_FOREIGN
- *		as it might set	0x800 for foreign grant table mappings.
  */
 #define	PT_NOSYNC	(0x200)	/* PTE was created with HAT_NOSYNC */
 #define	PT_NOCONSIST	(0x400)	/* PTE was created with HAT_LOAD_NOCONSIST */
-#define	PT_FOREIGN	(0x600)	/* MFN mapped on the hypervisor has no PFN */
 
 #ifndef _BOOT
 

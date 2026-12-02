@@ -199,9 +199,6 @@ restart_new_va:
 		if (IN_VA_HOLE(probe_va))
 			probe_va = mmu.hole_end;
 
-		if (IN_HYPERVISOR_VA(probe_va))
-			return (0);
-
 		/*
 		 * If we don't have a valid PTP/PTE at this level
 		 * then we can bump VA by this level's pagesize and try again.

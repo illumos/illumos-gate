@@ -1937,7 +1937,6 @@ extern void patch_erratum_147(void);
 
 extern void determine_platform(void);
 extern int get_hwenv(void);
-extern int is_controldom(void);
 
 extern void enable_pcid(void);
 
@@ -1963,8 +1962,6 @@ extern int enable_platform_detection;
  * Defined hardware environments
  */
 #define	HW_NATIVE	(1 << 0)	/* Running on bare metal */
-#define	HW_XEN_PV	(1 << 1)	/* Running on Xen PVM */
-
 #define	HW_XEN_HVM	(1 << 2)	/* Running on Xen HVM */
 #define	HW_VMWARE	(1 << 3)	/* Running on VMware hypervisor */
 #define	HW_KVM		(1 << 4)	/* Running on KVM hypervisor */

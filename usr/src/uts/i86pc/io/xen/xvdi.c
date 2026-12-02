@@ -28,6 +28,7 @@
  * Copyright (c) 2014 by Delphix. All rights reserved.
  * Copyright 2018 Nexenta Systems, Inc.
  * Copyright 2023 Oxide Computer Company
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 /*
@@ -69,7 +70,6 @@
 #include <sys/bootinfo.h>
 #include <sys/note.h>
 #include <sys/sysmacros.h>
-#ifdef XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
 #include <sys/hypervisor.h>
 #include <public/grant_table.h>
@@ -78,12 +78,6 @@
 #include <public/io/xs_wire.h>
 #include <public/event_channel.h>
 #include <public/io/xenbus.h>
-#else /* XPV_HVM_DRIVER */
-#include <sys/hypervisor.h>
-#include <sys/xen_mmu.h>
-#include <xen/sys/xenbus_impl.h>
-#include <sys/evtchn_impl.h>
-#endif /* XPV_HVM_DRIVER */
 #include <sys/gnttab.h>
 #include <xen/sys/xendev.h>
 #include <vm/hat_i86.h>
@@ -98,9 +92,6 @@
 
 static void xvdi_ring_init_sring(xendev_ring_t *);
 static void xvdi_ring_init_front_ring(xendev_ring_t *, size_t, size_t);
-#ifndef XPV_HVM_DRIVER
-static void xvdi_ring_init_back_ring(xendev_ring_t *, size_t, size_t);
-#endif
 static void xvdi_reinit_ring(dev_info_t *, grant_ref_t *, xendev_ring_t *);
 
 static int i_xvdi_add_watches(dev_info_t *);
@@ -152,11 +143,6 @@ typedef struct xd_cfg {
 #define	XD_DOM_ALL	(XD_DOM_ZERO | XD_DOM_GUEST)
 
 static i_xd_cfg_t xdci[] = {
-#ifndef XPV_HVM_DRIVER
-	{ XEN_CONSOLE, NULL, NULL, NULL, "xencons", NULL,
-	    "console", IPL_CONS, XD_DOM_ALL, },
-#endif
-
 	{ XEN_VNET, "vif", "device/vif", "backend/vif", "xnf", "xnb",
 	    "network", IPL_VIF, XD_DOM_ALL, },
 
@@ -165,17 +151,6 @@ static i_xd_cfg_t xdci[] = {
 
 	{ XEN_BLKTAP, "tap", NULL, "backend/tap", NULL, "xpvtap",
 	    "block", IPL_VBD, XD_DOM_ALL, },
-
-#ifndef XPV_HVM_DRIVER
-	{ XEN_XENBUS, NULL, NULL, NULL, "xenbus", NULL,
-	    NULL, 0, XD_DOM_ALL, },
-
-	{ XEN_DOMCAPS, NULL, NULL, NULL, "domcaps", NULL,
-	    NULL, 0, XD_DOM_ALL, },
-
-	{ XEN_BALLOON, NULL, NULL, NULL, "balloon", NULL,
-	    NULL, 0, XD_DOM_ALL, },
-#endif
 
 	{ XEN_EVTCHN, NULL, NULL, NULL, "evtchn", NULL,
 	    NULL, 0, XD_DOM_ZERO, },
@@ -438,9 +413,6 @@ xvdi_bind_evtchn(dev_info_t *dip, evtchn_port_t evtchn)
 			return (DDI_FAILURE);
 		}
 	}
-#ifndef XPV_HVM_DRIVER
-	pdp->xd_ispec.intrspec_vec = ec_bind_evtchn_to_irq(pdp->xd_evtchn);
-#endif
 	mutex_exit(&pdp->xd_evt_lk);
 
 	return (DDI_SUCCESS);
@@ -483,9 +455,6 @@ xvdi_alloc_evtchn(dev_info_t *dip)
 			return (DDI_FAILURE);
 		}
 	}
-#ifndef XPV_HVM_DRIVER
-	pdp->xd_ispec.intrspec_vec = ec_bind_evtchn_to_irq(pdp->xd_evtchn);
-#endif
 	mutex_exit(&pdp->xd_evt_lk);
 
 	return (DDI_SUCCESS);
@@ -505,121 +474,11 @@ xvdi_free_evtchn(dev_info_t *dip)
 
 	mutex_enter(&pdp->xd_evt_lk);
 	if (pdp->xd_evtchn != INVALID_EVTCHN) {
-#ifndef XPV_HVM_DRIVER
-		ec_unbind_irq(pdp->xd_ispec.intrspec_vec);
-		pdp->xd_ispec.intrspec_vec = 0;
-#endif
 		pdp->xd_evtchn = INVALID_EVTCHN;
 	}
 	mutex_exit(&pdp->xd_evt_lk);
 }
 
-#ifndef XPV_HVM_DRIVER
-/*
- * Map an inter-domain communication ring for a virtual device.
- * This is used by backend drivers.
- */
-int
-xvdi_map_ring(dev_info_t *dip, size_t nentry, size_t entrysize,
-    grant_ref_t gref, xendev_ring_t **ringpp)
-{
-	domid_t oeid;
-	gnttab_map_grant_ref_t mapop;
-	gnttab_unmap_grant_ref_t unmapop;
-	caddr_t ringva;
-	ddi_acc_hdl_t *ap;
-	ddi_acc_impl_t *iap;
-	xendev_ring_t *ring;
-	int err;
-	char errstr[] = "mapping in ring buffer";
-
-	ring = kmem_zalloc(sizeof (xendev_ring_t), KM_SLEEP);
-	oeid = xvdi_get_oeid(dip);
-
-	/* alloc va in backend dom for ring buffer */
-	ringva = vmem_xalloc(heap_arena, PAGESIZE, PAGESIZE,
-	    0, 0, 0, 0, VM_SLEEP);
-
-	/* map in ring page */
-	hat_prepare_mapping(kas.a_hat, ringva, NULL);
-	mapop.host_addr = (uint64_t)(uintptr_t)ringva;
-	mapop.flags = GNTMAP_host_map;
-	mapop.ref = gref;
-	mapop.dom = oeid;
-	err = xen_map_gref(GNTTABOP_map_grant_ref, &mapop, 1, B_FALSE);
-	if (err) {
-		xvdi_fatal_error(dip, err, errstr);
-		goto errout1;
-	}
-
-	if (mapop.status != 0) {
-		xvdi_fatal_error(dip, err, errstr);
-		goto errout2;
-	}
-	ring->xr_vaddr = ringva;
-	ring->xr_grant_hdl = mapop.handle;
-	ring->xr_gref = gref;
-
-	/*
-	 * init an acc handle and associate it w/ this ring
-	 * this is only for backend drivers. we get the memory by calling
-	 * vmem_xalloc(), instead of calling any ddi function, so we have
-	 * to init an acc handle by ourselves
-	 */
-	ring->xr_acc_hdl = impl_acc_hdl_alloc(KM_SLEEP, NULL);
-	ap = impl_acc_hdl_get(ring->xr_acc_hdl);
-	ap->ah_vers = VERS_ACCHDL;
-	ap->ah_dip = dip;
-	ap->ah_xfermodes = DDI_DMA_CONSISTENT;
-	ap->ah_acc = xendev_dc_accattr;
-	iap = (ddi_acc_impl_t *)ap->ah_platform_private;
-	iap->ahi_acc_attr |= DDI_ACCATTR_CPU_VADDR;
-	impl_acc_hdl_init(ap);
-	ap->ah_offset = 0;
-	ap->ah_len = (off_t)PAGESIZE;
-	ap->ah_addr = ring->xr_vaddr;
-
-	/* init backend ring */
-	xvdi_ring_init_back_ring(ring, nentry, entrysize);
-
-	*ringpp = ring;
-
-	return (DDI_SUCCESS);
-
-errout2:
-	/* unmap ring page */
-	unmapop.host_addr = (uint64_t)(uintptr_t)ringva;
-	unmapop.handle = ring->xr_grant_hdl;
-	unmapop.dev_bus_addr = 0;
-	(void) HYPERVISOR_grant_table_op(GNTTABOP_unmap_grant_ref, &unmapop, 1);
-	hat_release_mapping(kas.a_hat, ringva);
-errout1:
-	vmem_xfree(heap_arena, ringva, PAGESIZE);
-	kmem_free(ring, sizeof (xendev_ring_t));
-	return (DDI_FAILURE);
-}
-
-/*
- * Unmap a ring for a virtual device.
- * This is used by backend drivers.
- */
-void
-xvdi_unmap_ring(xendev_ring_t *ring)
-{
-	gnttab_unmap_grant_ref_t unmapop;
-
-	ASSERT((ring != NULL) && (ring->xr_vaddr != NULL));
-
-	impl_acc_hdl_free(ring->xr_acc_hdl);
-	unmapop.host_addr = (uint64_t)(uintptr_t)ring->xr_vaddr;
-	unmapop.handle = ring->xr_grant_hdl;
-	unmapop.dev_bus_addr = 0;
-	(void) HYPERVISOR_grant_table_op(GNTTABOP_unmap_grant_ref, &unmapop, 1);
-	hat_release_mapping(kas.a_hat, ring->xr_vaddr);
-	vmem_xfree(heap_arena, ring->xr_vaddr, PAGESIZE);
-	kmem_free(ring, sizeof (xendev_ring_t));
-}
-#endif /* XPV_HVM_DRIVER */
 
 /*
  * Re-initialise an inter-domain communications ring for the backend domain.
@@ -2240,23 +2099,6 @@ xvdi_ring_init_front_ring(xendev_ring_t *ringp, size_t nentry, size_t entrysize)
 	ringp->xr_frontend = 1;
 	ringp->xr_entry_size = entrysize;
 }
-
-#ifndef XPV_HVM_DRIVER
-static void
-xvdi_ring_init_back_ring(xendev_ring_t *ringp, size_t nentry, size_t entrysize)
-{
-	comif_ring_be_t *xbrp;
-
-	xbrp = &ringp->xr_sring.br;
-	xbrp->rsp_prod_pvt = 0;
-	xbrp->req_cons = 0;
-	xbrp->nr_ents = nentry;
-	xbrp->sring = (comif_sring_t *)ringp->xr_vaddr;
-
-	ringp->xr_frontend = 0;
-	ringp->xr_entry_size = entrysize;
-}
-#endif /* XPV_HVM_DRIVER */
 
 static void
 xendev_offline_device(void *arg)

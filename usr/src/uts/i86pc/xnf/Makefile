@@ -51,7 +51,7 @@ INSTALL_TARGET	= $(BINARY) $(ROOTMODULE)
 #
 #	Driver depends on MAC & IP
 #
-CPPFLAGS	+= -DXPV_HVM_DRIVER -D_SOLARIS -DHVMPV_XNF_VERS=1
+CPPFLAGS	+= -D_SOLARIS -DHVMPV_XNF_VERS=1
 LDFLAGS		+= -Nmisc/mac -Ndrv/ip -Ndrv/xpvd -Ndrv/xpv
 
 # needs work

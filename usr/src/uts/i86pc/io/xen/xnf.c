@@ -136,13 +136,8 @@
 #include <sys/mac_ether.h>
 #include <sys/bootinfo.h>
 #include <sys/mach_mmu.h>
-#ifdef	XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
 #include <sys/hypervisor.h>
-#else
-#include <sys/hypervisor.h>
-#include <sys/evtchn_impl.h>
-#endif
 #include <xen/public/io/netif.h>
 #include <sys/gnttab.h>
 #include <xen/sys/xendev.h>
@@ -989,13 +984,8 @@ xnf_attach(dev_info_t *devinfo, ddi_attach_cmd_t cmd)
 		(void) xvdi_resume(devinfo);
 		(void) xvdi_alloc_evtchn(devinfo);
 		xnfp->xnf_evtchn = xvdi_get_evtchn(devinfo);
-#ifdef XPV_HVM_DRIVER
 		ec_bind_evtchn_to_handler(xnfp->xnf_evtchn, IPL_VIF, xnf_intr,
 		    xnfp);
-#else
-		(void) ddi_add_intr(devinfo, 0, NULL, NULL, xnf_intr,
-		    (caddr_t)xnfp);
-#endif
 		return (DDI_SUCCESS);
 
 	case DDI_ATTACH:
@@ -1040,11 +1030,9 @@ xnf_attach(dev_info_t *devinfo, ddi_attach_cmd_t cmd)
 	xnfp->xnf_rx_tail = NULL;
 	xnfp->xnf_rx_new_buffers_posted = B_FALSE;
 
-#ifdef XPV_HVM_DRIVER
 	/* Report our version to dom0 */
 	(void) xenbus_printf(XBT_NULL, "guest/xnf", "version", "%d",
 	    HVMPV_XNF_VERS);
-#endif
 
 	/*
 	 * Get the iblock cookie with which to initialize the mutexes.
@@ -1111,11 +1099,7 @@ xnf_attach(dev_info_t *devinfo, ddi_attach_cmd_t cmd)
 	 */
 	(void) xvdi_alloc_evtchn(devinfo);
 	xnfp->xnf_evtchn = xvdi_get_evtchn(devinfo);
-#ifdef XPV_HVM_DRIVER
 	ec_bind_evtchn_to_handler(xnfp->xnf_evtchn, IPL_VIF, xnf_intr, xnfp);
-#else
-	(void) ddi_add_intr(devinfo, 0, NULL, NULL, xnf_intr, (caddr_t)xnfp);
-#endif
 
 	err = mac_register(macp, &xnfp->xnf_mh);
 	mac_free(macp);
@@ -1127,7 +1111,6 @@ xnf_attach(dev_info_t *devinfo, ddi_attach_cmd_t cmd)
 	    != DDI_SUCCESS)
 		goto failure_5;
 
-#ifdef XPV_HVM_DRIVER
 	/*
 	 * In the HVM case, this driver essentially replaces a driver for
 	 * a 'real' PCI NIC. Without the "model" property set to
@@ -1137,7 +1120,6 @@ xnf_attach(dev_info_t *devinfo, ddi_attach_cmd_t cmd)
 	 */
 	(void) ndi_prop_update_string(DDI_DEV_T_NONE, devinfo, "model",
 	    "Ethernet controller");
-#endif
 
 	return (DDI_SUCCESS);
 
@@ -1145,12 +1127,8 @@ failure_5:
 	(void) mac_unregister(xnfp->xnf_mh);
 
 failure_4:
-#ifdef XPV_HVM_DRIVER
 	ec_unbind_evtchn(xnfp->xnf_evtchn);
 	xvdi_free_evtchn(devinfo);
-#else
-	ddi_remove_intr(devinfo, 0, xnfp->xnf_icookie);
-#endif
 	xnfp->xnf_evtchn = INVALID_EVTCHN;
 	kstat_delete(xnfp->xnf_kstat_aux);
 
@@ -1191,12 +1169,8 @@ xnf_detach(dev_info_t *devinfo, ddi_detach_cmd_t cmd)
 
 	switch (cmd) {
 	case DDI_SUSPEND:
-#ifdef XPV_HVM_DRIVER
 		ec_unbind_evtchn(xnfp->xnf_evtchn);
 		xvdi_free_evtchn(devinfo);
-#else
-		ddi_remove_intr(devinfo, 0, xnfp->xnf_icookie);
-#endif
 
 		xvdi_suspend(devinfo);
 
@@ -1239,12 +1213,8 @@ xnf_detach(dev_info_t *devinfo, ddi_detach_cmd_t cmd)
 	xvdi_remove_event_handler(devinfo, XS_OE_STATE);
 
 	/* Remove the interrupt */
-#ifdef XPV_HVM_DRIVER
 	ec_unbind_evtchn(xnfp->xnf_evtchn);
 	xvdi_free_evtchn(devinfo);
-#else
-	ddi_remove_intr(devinfo, 0, xnfp->xnf_icookie);
-#endif
 
 	/* Release any pending xmit mblks */
 	xnf_release_mblks(xnfp);

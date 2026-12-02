@@ -28,7 +28,7 @@
  * Copyright 2012 DEY Storage Systems, Inc.  All rights reserved.
  * Copyright 2019 Joyent, Inc.
  * Copyright 2019 Racktop Systems
- * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2022 Tintri by DDN, Inc. All rights reserved.
  * Copyright 2022 Garrett D'Amore
  */
@@ -7968,9 +7968,7 @@ alloc_rqs_failed:
 	 * ddi_get_soft_state() fails.  The implication seems to be
 	 * that the get_soft_state cannot fail if the zalloc succeeds.
 	 */
-#ifndef XPV_HVM_DRIVER
 	ddi_soft_state_free(sd_state, instance);
-#endif /* !XPV_HVM_DRIVER */
 
 probe_failed:
 	scsi_unprobe(devp);

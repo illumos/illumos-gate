@@ -596,7 +596,7 @@ atoi(const char *p)
 		if (!isdigit(c))
 			return (0);
 	}
-	for (n = '0' - c; isdigit(c = *++up);) {
+	for (n = '0' - c; isdigit(c = *++up); ) {
 		n *= 10; /* two steps to avoid unnecessary overflow */
 		n += '0' - c; /* accum neg to avoid surprises at MAX */
 	}
@@ -754,9 +754,6 @@ bcons_init(struct xboot_info *xbi)
 	switch (console) {
 	case CONS_TTY:
 		serial_init();
-		break;
-
-	case CONS_HYPERVISOR:
 		break;
 
 #if !defined(_BOOT)

@@ -25,6 +25,7 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef	_SYS_MACHCPUVAR_H
@@ -71,17 +72,6 @@ extern int vcpu_on_pcpu(processorid_t);
 struct cpuid_info;
 struct cpu_ucode_info;
 struct cmi_hdl;
-
-/*
- * A note about the hypervisor affinity bits: a one bit in the affinity mask
- * means the corresponding event channel is allowed to be serviced
- * by this cpu.
- */
-struct xen_evt_data {
-	ulong_t		pending_sel[PIL_MAX + 1]; /* event array selectors */
-	ulong_t		pending_evts[PIL_MAX + 1][sizeof (ulong_t) * 8];
-	ulong_t		evt_affinity[sizeof (ulong_t) * 8]; /* service on cpu */
-};
 
 enum fast_syscall_state {
 	FSS_DISABLED		= 0,
@@ -151,7 +141,7 @@ struct kpti_frame {
  *
  * There are CTASSERTs in os/intr.c that verify this all works out.
  */
-#define	MACHCPU_SIZE	(1576 + 696)
+#define	MACHCPU_SIZE	(1576 + 664)
 #define	MACHCPU_PAD	(MMU_PAGESIZE - MACHCPU_SIZE)
 #define	MACHCPU_PAD2	(MMU_PAGESIZE - 16 - 3 * sizeof (struct kpti_frame))
 
@@ -200,13 +190,6 @@ struct	machcpu {
 	greg_t	mcpu_rtmp_rsp;		/* syscall: temporary %rsp stash */
 	greg_t	mcpu_rtmp_r15;		/* syscall: temporary %r15 stash */
 #endif
-
-	struct vcpu_info *mcpu_vcpu_info;
-	uint64_t	mcpu_gdtpa;	/* hypervisor: GDT physical address */
-
-	uint16_t mcpu_intr_pending;	/* hypervisor: pending intrpt levels */
-	uint16_t mcpu_ec_mbox;		/* hypervisor: evtchn_dev mailbox */
-	struct xen_evt_data *mcpu_evt_pend; /* hypervisor: pending events */
 
 	volatile uint32_t *mcpu_mwait;	/* MONITOR/MWAIT buffer */
 	void (*mcpu_idle_cpu)(void);	/* idle function */

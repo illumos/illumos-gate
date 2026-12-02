@@ -41,67 +41,11 @@ extern "C" {
  * normal kernel headers.
  */
 
-#if (defined(_BOOT) && defined(_BOOT_TARGET_amd64)) || \
-	(!defined(_BOOT) && defined(__amd64))
-#define	__target_amd64
-#endif
-
 typedef uint64_t maddr_t;
 #define	mfn_to_ma(mfn)	((maddr_t)(mfn) << MMU_PAGESHIFT)
 
-
-extern uintptr_t xen_virt_start;
-extern pfn_t *mfn_to_pfn_mapping;
-
 #ifndef _BOOT
-
-/*
- * On the hypervisor we need:
- * - a way to map a machine address (ie, not pseudo-physical).
- * - to relocate initial hypervisor data structures into kernel VA range.
- * - a way to translate between physical addresses and machine addresses.
- * - a way to change the machine address behind a physical address.
- */
 typedef ulong_t mfn_t;
-extern mfn_t *mfn_list;
-extern mfn_t *mfn_list_pages;
-extern mfn_t *mfn_list_pages_page;
-extern ulong_t mfn_count;
-extern mfn_t cached_max_mfn;
-
-/*
- * locks for mfn_list[] and machine_to_phys_mapping[] when migration / suspend
- * events happen
- */
-extern void xen_block_migrate(void);
-extern void xen_allow_migrate(void);
-extern void xen_start_migrate(void);
-extern void xen_end_migrate(void);
-
-/*
- * Conversion between machine (hardware) addresses and pseudo-physical
- * addresses.
- */
-
-struct page;
-
-void xen_relocate_start_info(void);
-
-/*
- * interfaces to create/destroy pfn_t values for devices or foreign memory
- *
- * xen_assign_pfn() creates (or looks up) a local pfn value to use for things
- * like a foreign domain memory mfn or a device mfn.
- *
- * xen_release_pfn() destroys the association between a pfn and foreign mfn.
- */
-pfn_t xen_assign_pfn(mfn_t mfn);
-void xen_release_pfn(pfn_t);
-uint_t pfn_is_foreign(pfn_t);
-void reassign_pfn(pfn_t pfn, mfn_t mfn);
-
-#define	MFN_INVALID	(-(mfn_t)1)
-
 #endif /* !_BOOT */
 
 #ifdef __cplusplus

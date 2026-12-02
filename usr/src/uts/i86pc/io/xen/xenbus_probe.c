@@ -57,9 +57,7 @@
  * IN THE SOFTWARE.
  */
 
-#ifdef XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
-#endif
 #include <sys/hypervisor.h>
 #include <xen/sys/xenbus_impl.h>
 #include <xen/sys/xenbus_comms.h>

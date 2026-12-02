@@ -25,6 +25,10 @@
  */
 
 /*
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ */
+
+/*
  * Client-facing interface for the Xenbus driver.  In other words, the
  * interface between the Xenbus and the device-specific code, be it the
  * frontend or the backend of that driver.
@@ -53,14 +57,8 @@
  * IN THE SOFTWARE.
  */
 
-#ifdef XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
 #include <sys/hypervisor.h>
-#else
-#include <sys/hypervisor.h>
-#include <sys/xen_mmu.h>
-#include <sys/evtchn_impl.h>
-#endif
 #include <sys/gnttab.h>
 #include <xen/sys/xenbus_impl.h>
 #include <sys/cmn_err.h>

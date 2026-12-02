@@ -27,6 +27,7 @@
 /*
  * Copyright (c) 2014 by Delphix. All rights reserved.
  * Copyright 2017 Nexenta Systems, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef _SYS_XDF_H
@@ -315,7 +316,6 @@ typedef struct xdf {
 #define	SUSRES_DBG	0x40
 #define	LBL_DBG		0x80
 
-#ifdef XPV_HVM_DRIVER
 extern int xdf_lb_getinfo(dev_info_t *, int, void *, void *);
 extern int xdf_lb_rdwr(dev_info_t *, uchar_t, void *, diskaddr_t, size_t,
     void *);
@@ -326,7 +326,6 @@ extern int xdf_hvm_setpgeom(dev_info_t *, cmlb_geom_t *);
 extern boolean_t xdf_is_cd(dev_info_t *);
 extern boolean_t xdf_is_rm(dev_info_t *);
 extern boolean_t xdf_media_req_supported(dev_info_t *);
-#endif /* XPV_HVM_DRIVER */
 
 #ifdef __cplusplus
 }

@@ -111,7 +111,7 @@ typedef struct hat hat_t;
  *	demap()s can be avoided.
  *
  * HAT_COPIED - Indicates this HAT is a source for per-cpu page tables: see the
- * 	big comment in hat_i86.c for a description.
+ *	big comment in hat_i86.c for a description.
  *
  * HAT_COPIED_32 - HAT_COPIED, but for an ILP32 process.
  *
@@ -120,15 +120,12 @@ typedef struct hat hat_t;
  *
  * HAT_SHARED - The hat has exported it's page tables via hat_share()
  *
- * HAT_PINNED - On the hypervisor, indicates the top page table has been pinned.
- *
  * HAT_PCP - Used for the per-cpu user page table (i.e. associated with a CPU,
  *	not a process).
  */
 #define	HAT_FREEING	(0x0001)
 #define	HAT_VICTIM	(0x0002)
 #define	HAT_SHARED	(0x0004)
-#define	HAT_PINNED	(0x0008)
 #define	HAT_COPIED	(0x0010)
 #define	HAT_COPIED_32	(0x0020)
 #define	HAT_PCP		(0x0040)
@@ -257,13 +254,11 @@ extern void hat_switch(struct hat *hat);
  * A range of virtual pages for purposes of demapping.
  */
 typedef struct tlb_range {
-	uintptr_t tr_va; 	/* address of page */
-	ulong_t	tr_cnt; 	/* number of pages in range */
-	int8_t	tr_level; 	/* page table level */
+	uintptr_t tr_va;	/* address of page */
+	ulong_t	tr_cnt;		/* number of pages in range */
+	int8_t	tr_level;	/* page table level */
 } tlb_range_t;
 
-
-#define	pfn_is_foreign(pfn)	__lintzero
 
 typedef enum flush_tlb_type {
 	FLUSH_TLB_ALL = 1,

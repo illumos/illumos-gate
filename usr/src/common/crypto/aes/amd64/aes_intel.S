@@ -190,9 +190,6 @@ rijndael_key_setup_dec_intel(uint32_t rk[], const uint32_t cipherKey[],
 #endif
 
 #ifdef _KERNEL
-#define	PROTECTED_CLTS \
-	CLTS
-
 #define	CLEAR_TS_OR_PUSH_XMM0_XMM1(tmpreg) \
 	push	%rbp; \
 	mov	%rsp, %rbp; \
@@ -205,7 +202,7 @@ rijndael_key_setup_dec_intel(uint32_t rk[], const uint32_t cipherKey[],
 	movaps	%xmm1, (%rsp); \
 	jmp	2f; \
 1: \
-	PROTECTED_CLTS; \
+	CLTS; \
 2:
 
 	/*
@@ -245,7 +242,7 @@ rijndael_key_setup_dec_intel(uint32_t rk[], const uint32_t cipherKey[],
 	movaps	%xmm6, (%rsp); \
 	jmp	2f; \
 1: \
-	PROTECTED_CLTS; \
+	CLTS; \
 2:
 
 
@@ -272,7 +269,6 @@ rijndael_key_setup_dec_intel(uint32_t rk[], const uint32_t cipherKey[],
 
 
 #else
-#define	PROTECTED_CLTS
 #define	CLEAR_TS_OR_PUSH_XMM0_XMM1(tmpreg)
 #define	SET_TS_OR_POP_XMM0_XMM1(tmpreg)
 #define	CLEAR_TS_OR_PUSH_XMM0_TO_XMM6(tmpreg)

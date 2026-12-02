@@ -439,7 +439,6 @@ static struct {
 	{ TT_SYSC64, "sc64", ttrace_syscall },
 	{ TT_INTERRUPT, "intr", ttrace_interrupt },
 	{ TT_TRAP, "trap", ttrace_trap },
-	{ TT_EVENT, "evnt", ttrace_trap },
 	{ 0, NULL, NULL }
 };
 

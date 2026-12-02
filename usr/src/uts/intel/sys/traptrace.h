@@ -283,7 +283,6 @@ extern trap_trace_rec_t	trap_trace_postmort;	/* Entry used after death */
 #define	TT_INTERRUPT	0xbb
 #define	TT_TRAP		0xcc
 #define	TT_INTTRAP	0xdd
-#define	TT_EVENT	0xee	/* hypervisor event */
 
 #ifdef	__cplusplus
 }

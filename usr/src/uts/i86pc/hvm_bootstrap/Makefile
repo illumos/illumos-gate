@@ -48,7 +48,7 @@ include $(UTSBASE)/i86pc/Makefile.i86pc
 ALL_TARGET	= $(BINARY)
 INSTALL_TARGET	= $(BINARY) $(ROOTMODULE)
 
-CPPFLAGS	+= -DXPV_HVM_DRIVER -D_SOLARIS
+CPPFLAGS	+= -D_SOLARIS
 
 #
 #	Default build targets.

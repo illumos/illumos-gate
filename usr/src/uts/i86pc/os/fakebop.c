@@ -676,7 +676,6 @@ read_bootenvrc(void)
 	char *outputdev;
 	char *consoledev;
 	uint64_t lvalue;
-	int use_xencons = 0;
 	extern int bootrd_debug;
 
 
@@ -814,50 +813,36 @@ done:
 	/*
 	 * check to see if we have to override the default value of the console
 	 */
-	if (!use_xencons) {
-		inputdev = line;
-		v_len = do_bsys_getproplen(NULL, "input-device");
-		if (v_len > 0)
-			(void) do_bsys_getprop(NULL, "input-device", inputdev);
-		else
-			v_len = 0;
-		inputdev[v_len] = 0;
+	inputdev = line;
+	v_len = do_bsys_getproplen(NULL, "input-device");
+	if (v_len > 0)
+		(void) do_bsys_getprop(NULL, "input-device", inputdev);
+	else
+		v_len = 0;
+	inputdev[v_len] = 0;
 
-		outputdev = inputdev + v_len + 1;
-		v_len = do_bsys_getproplen(NULL, "output-device");
-		if (v_len > 0)
-			(void) do_bsys_getprop(NULL, "output-device",
-			    outputdev);
-		else
-			v_len = 0;
-		outputdev[v_len] = 0;
+	outputdev = inputdev + v_len + 1;
+	v_len = do_bsys_getproplen(NULL, "output-device");
+	if (v_len > 0)
+		(void) do_bsys_getprop(NULL, "output-device", outputdev);
+	else
+		v_len = 0;
+	outputdev[v_len] = 0;
 
-		consoledev = outputdev + v_len + 1;
-		v_len = do_bsys_getproplen(NULL, "console");
-		if (v_len > 0) {
-			(void) do_bsys_getprop(NULL, "console", consoledev);
-			if (post_fastreboot &&
-			    strcmp(consoledev, "graphics") == 0) {
-				bsetprops("console", "text");
-				v_len = strlen("text");
-				bcopy("text", consoledev, v_len);
-			}
-		} else {
-			v_len = 0;
+	consoledev = outputdev + v_len + 1;
+	v_len = do_bsys_getproplen(NULL, "console");
+	if (v_len > 0) {
+		(void) do_bsys_getprop(NULL, "console", consoledev);
+		if (post_fastreboot && strcmp(consoledev, "graphics") == 0) {
+			bsetprops("console", "text");
+			v_len = strlen("text");
+			bcopy("text", consoledev, v_len);
 		}
-		consoledev[v_len] = 0;
-		bcons_post_bootenvrc(inputdev, outputdev, consoledev);
 	} else {
-		/*
-		 * Ensure console property exists
-		 * If not create it as "hypervisor"
-		 */
-		v_len = do_bsys_getproplen(NULL, "console");
-		if (v_len < 0)
-			bsetprops("console", "hypervisor");
-		inputdev = outputdev = consoledev = "hypervisor";
-		bcons_post_bootenvrc(inputdev, outputdev, consoledev);
+		v_len = 0;
 	}
+	consoledev[v_len] = 0;
+	bcons_post_bootenvrc(inputdev, outputdev, consoledev);
 
 	if (find_boot_prop("prom_debug") || kbm_debug)
 		boot_prop_display(line);

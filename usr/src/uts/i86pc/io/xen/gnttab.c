@@ -63,11 +63,9 @@
 
 #include <sys/types.h>
 #include <sys/archsystm.h>
-#ifdef XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
 #include <sys/mman.h>
 #include <vm/hat.h>
-#endif
 #include <sys/hypervisor.h>
 #include <sys/gnttab.h>
 #include <sys/sysmacros.h>
@@ -87,11 +85,6 @@
 #include <vm/hat_i86.h>
 #include <sys/bootconf.h>
 #include <sys/bootsvcs.h>
-#ifndef XPV_HVM_DRIVER
-#include <sys/bootinfo.h>
-#include <sys/multiboot.h>
-#include <vm/kboot_mmu.h>
-#endif
 #include <sys/bootvfs.h>
 #include <sys/bootprops.h>
 #include <vm/seg_kmem.h>
@@ -520,21 +513,9 @@ gnttab_setup(gnttab_setup_table_t *pset)
 	/*LINTED: constant in conditional context*/
 	set_xen_guest_handle(pset->frame_list, frames);
 
-#ifndef XPV_HVM_DRIVER
-	/*
-	 * Take pset->nr_frames pages of grant table space from
-	 * the hypervisor and map it
-	 */
-	if ((HYPERVISOR_grant_table_op(GNTTABOP_setup_table, pset, 1) != 0) ||
-	    (pset->status != 0)) {
-		cmn_err(CE_PANIC, "Grant Table setup failed");
-	}
-#endif
-
 	return (frames);
 }
 
-#ifdef XPV_HVM_DRIVER
 static void
 gnttab_map(void)
 {
@@ -567,7 +548,6 @@ gnttab_map(void)
 		va += MMU_PAGESIZE;
 	}
 }
-#endif /* XPV_HVM_DRIVER */
 
 void
 gnttab_init(void)
@@ -592,20 +572,9 @@ gnttab_init(void)
 	set.nr_frames = max_nr_grant_frames();
 	frames = gnttab_setup(&set);
 
-#ifdef XPV_HVM_DRIVER
 	shared = (grant_entry_t *)xen_alloc_pages(set.nr_frames);
 
 	gnttab_map();
-#else /* XPV_HVM_DRIVER */
-	shared = vmem_xalloc(heap_arena, set.nr_frames * MMU_PAGESIZE,
-	    MMU_PAGESIZE, 0, 0, 0, 0, VM_SLEEP);
-	for (i = 0; i < set.nr_frames; i++) {
-		hat_devload(kas.a_hat, (caddr_t)GT_PGADDR(i), PAGESIZE,
-		    xen_assign_pfn(frames[i]),
-		    PROT_READ | PROT_WRITE | HAT_STORECACHING_OK,
-		    HAT_LOAD_LOCK);
-	}
-#endif
 
 	gnttab_list = kmem_alloc(max_nr_glist_frames * sizeof (grant_ref_t *),
 	    KM_SLEEP);
@@ -642,9 +611,7 @@ gnttab_resume(void)
 		    available_frames);
 	}
 
-#ifdef XPV_HVM_DRIVER
 	gnttab_map();
-#endif /* XPV_HVM_DRIVER */
 
 	set.dom = DOMID_SELF;
 	set.nr_frames = available_frames;

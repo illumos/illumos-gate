@@ -75,11 +75,6 @@ find_pte(uint64_t va, paddr_t *pa, uint_t level, uint_t probe_only)
 	if (pa)
 		*pa = 0;
 
-#ifndef _BOOT
-	if (IN_HYPERVISOR_VA(va))
-		return (NULL);
-#endif
-
 	/*
 	 * Walk down the page tables creating any needed intermediate tables.
 	 */

@@ -27,6 +27,7 @@
 /*
  * Copyright (c) 2014, 2017 by Delphix. All rights reserved.
  * Copyright 2017 Nexenta Systems, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 /*
@@ -80,11 +81,7 @@
 #include <sys/sysmacros.h>
 #include <sys/kstat.h>
 #include <sys/mach_mmu.h>
-#ifdef XPV_HVM_DRIVER
 #include <sys/xpv_support.h>
-#else /* !XPV_HVM_DRIVER */
-#include <sys/evtchn_impl.h>
-#endif /* !XPV_HVM_DRIVER */
 #include <sys/sunndi.h>
 #include <public/io/xenbus.h>
 #include <xen/sys/xenbus_impl.h>
@@ -1054,9 +1051,7 @@ xdf_ring_drain_locked(xdf_t *vdp)
 
 		/* file-backed devices can be slow */
 		mutex_exit(&vdp->xdf_dev_lk);
-#ifdef XPV_HVM_DRIVER
 		(void) HYPERVISOR_yield();
-#endif /* XPV_HVM_DRIVER */
 		delay(drv_usectohz(XDF_DRAIN_MSEC_DELAY));
 		mutex_enter(&vdp->xdf_dev_lk);
 	}
@@ -1112,11 +1107,7 @@ xdf_ring_destroy(xdf_t *vdp)
 	 * We don't want to receive async notifications from the backend
 	 * when it finishes processing ring entries.
 	 */
-#ifdef XPV_HVM_DRIVER
 	ec_unbind_evtchn(vdp->xdf_evtchn);
-#else /* !XPV_HVM_DRIVER */
-	(void) ddi_remove_intr(vdp->xdf_dip, 0, NULL);
-#endif /* !XPV_HVM_DRIVER */
 
 	/*
 	 * Drain any requests in the ring.  We need to do this before we
@@ -1562,16 +1553,7 @@ xdf_setstate_init(xdf_t *vdp)
 		goto errout;
 
 	vdp->xdf_evtchn = xvdi_get_evtchn(dip);
-#ifdef XPV_HVM_DRIVER
 	ec_bind_evtchn_to_handler(vdp->xdf_evtchn, IPL_VBD, xdf_intr, vdp);
-#else /* !XPV_HVM_DRIVER */
-	if (ddi_add_intr(dip, 0, NULL, NULL, xdf_intr, (caddr_t)vdp) !=
-	    DDI_SUCCESS) {
-		cmn_err(CE_WARN, "xdf@%s: xdf_setstate_init: "
-		    "failed to add intr handler", vdp->xdf_addr);
-		goto errout1;
-	}
-#endif /* !XPV_HVM_DRIVER */
 
 	if (xvdi_alloc_ring(dip, BLKIF_RING_SIZE,
 	    sizeof (union blkif_sring_entry), &gref, &vdp->xdf_xb_ring) !=
@@ -1630,12 +1612,7 @@ trans_retry:
 fail_trans:
 	xvdi_free_ring(vdp->xdf_xb_ring);
 errout2:
-#ifdef XPV_HVM_DRIVER
 	ec_unbind_evtchn(vdp->xdf_evtchn);
-#else /* !XPV_HVM_DRIVER */
-	(void) ddi_remove_intr(vdp->xdf_dip, 0, NULL);
-errout1:
-#endif /* !XPV_HVM_DRIVER */
 	xvdi_free_evtchn(dip);
 	vdp->xdf_evtchn = INVALID_EVTCHN;
 errout:
@@ -2078,8 +2055,6 @@ xdf_iorestart(caddr_t arg)
 	return (DDI_INTR_CLAIMED);
 }
 
-#ifdef XPV_HVM_DRIVER
-
 typedef struct xdf_hvm_entry {
 	list_node_t	xdf_he_list;
 	char		*xdf_he_path;
@@ -2332,8 +2307,6 @@ xdf_media_req_supported(dev_info_t *dip)
 	mutex_exit(&vdp->xdf_cb_lk);
 	return (rv);
 }
-
-#endif /* XPV_HVM_DRIVER */
 
 static int
 xdf_lb_getcap(dev_info_t *dip, diskaddr_t *capp)
@@ -3601,13 +3574,11 @@ xdf_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	}
 
 done:
-#ifdef XPV_HVM_DRIVER
 	xdf_hvm_add(dip);
 
 	/* Report our version to dom0 */
 	(void) xenbus_printf(XBT_NULL, "guest/xdf", "version", "%d",
 	    HVMPV_XDF_VERS);
-#endif /* XPV_HVM_DRIVER */
 
 	/* Create kstat for iostat(8) */
 	if (xdf_kstat_create(dip) != 0) {
@@ -3725,9 +3696,7 @@ xdf_detach(dev_info_t *dip, ddi_detach_cmd_t cmd)
 
 	ASSERT(!ISDMACBON(vdp));
 
-#ifdef XPV_HVM_DRIVER
 	xdf_hvm_rm(dip);
-#endif /* XPV_HVM_DRIVER */
 
 	if (vdp->xdf_timeout_id != 0)
 		(void) untimeout(vdp->xdf_timeout_id);
@@ -3830,14 +3799,10 @@ _init(void)
 	xdf_gs_cache = kmem_cache_create("xdf_gs_cache",
 	    sizeof (ge_slot_t), 0, NULL, NULL, NULL, NULL, NULL, 0);
 
-#ifdef XPV_HVM_DRIVER
 	xdf_hvm_init();
-#endif /* XPV_HVM_DRIVER */
 
 	if ((rc = mod_install(&xdf_modlinkage)) != 0) {
-#ifdef XPV_HVM_DRIVER
 		xdf_hvm_fini();
-#endif /* XPV_HVM_DRIVER */
 		kmem_cache_destroy(xdf_vreq_cache);
 		kmem_cache_destroy(xdf_gs_cache);
 		ddi_soft_state_fini(&xdf_ssp);
@@ -3854,9 +3819,7 @@ _fini(void)
 	if ((err = mod_remove(&xdf_modlinkage)) != 0)
 		return (err);
 
-#ifdef XPV_HVM_DRIVER
 	xdf_hvm_fini();
-#endif /* XPV_HVM_DRIVER */
 
 	kmem_cache_destroy(xdf_vreq_cache);
 	kmem_cache_destroy(xdf_gs_cache);

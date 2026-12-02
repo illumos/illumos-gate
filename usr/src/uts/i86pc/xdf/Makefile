@@ -48,7 +48,7 @@ include $(UTSBASE)/i86pc/Makefile.i86pc
 ALL_TARGET	= $(BINARY)
 INSTALL_TARGET	= $(BINARY) $(ROOTMODULE)
 
-CPPFLAGS	+= -DXPV_HVM_DRIVER -D_SOLARIS -DHVMPV_XDF_VERS=2
+CPPFLAGS	+= -D_SOLARIS -DHVMPV_XDF_VERS=2
 LDFLAGS		+= -Nmisc/cmlb -Ndrv/xpvd -Ndrv/xpv
 
 CERRWARN	+= -_gcc=-Wno-parentheses

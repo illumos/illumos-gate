@@ -21,6 +21,7 @@
 /*
  * Copyright (c) 2012 Gary Mills
  * Copyright 2020 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  *
  * Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
@@ -44,7 +45,6 @@ extern "C" {
 #define	CONS_TTY		1
 #define	CONS_XXX		2	/* Unused */
 #define	CONS_USBSER		3
-#define	CONS_HYPERVISOR		4
 #define	CONS_SCREEN_GRAPHICS	5
 #define	CONS_FRAMEBUFFER	6
 
@@ -70,7 +70,6 @@ extern int bcons_gets(char *, int);
 
 #if !defined(_BOOT)
 extern void bcons_post_bootenvrc(char *, char *, char *);
-extern boolean_t bcons_hypervisor_redirect(void);
 extern void bcons_device_change(int);
 #endif /* !_BOOT */
 

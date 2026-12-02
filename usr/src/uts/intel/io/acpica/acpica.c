@@ -22,6 +22,7 @@
  * Copyright (c) 2005, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2011 Nexenta Systems, Inc.  All rights reserved.
  * Copyright 2016, Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 /*
  * Copyright (c) 2009, Intel Corporation.
@@ -420,7 +421,6 @@ acpica_process_user_options()
 int
 acpica_init()
 {
-	extern void acpica_find_ioapics(void);
 	ACPI_STATUS status;
 
 	/*
@@ -471,14 +471,6 @@ acpica_init()
 	(void) AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT,
 	    UINT32_MAX, acpica_init_PRW, NULL, NULL, NULL);
 	(void) AcpiUpdateAllGpes();
-
-	/*
-	 * If we are running on the Xen hypervisor as dom0 we need to
-	 * find the ioapics so we can prevent ACPI from trying to
-	 * access them.
-	 */
-	if (get_hwenv() == HW_XEN_PV && is_controldom())
-		acpica_find_ioapics();
 	acpica_init_kstats();
 error:
 	if (acpica_init_state != ACPICA_INITIALIZED) {

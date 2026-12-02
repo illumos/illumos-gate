@@ -1216,9 +1216,6 @@ hat_init_finish(void)
 		    va += LEVEL_SIZE(rp->hkr_level)) {
 			htable_t *ht;
 
-			if (IN_HYPERVISOR_VA(va))
-				continue;
-
 			/* can/must skip if a page mapping already exists */
 			if (rp->hkr_level <= mmu.max_page_level &&
 			    (ht = htable_getpage(kas.a_hat, va, NULL)) !=
@@ -4385,7 +4382,6 @@ hati_update_pte(htable_t *ht, uint_t entry, x86pte_t expected, x86pte_t new)
 	    (PTE_GET(new, PT_NOSYNC) || !PTE_GET(new, PT_WRITABLE) ||
 	    !PTE_GET(new, PT_MOD | PT_REF))) {
 
-		ASSERT(!pfn_is_foreign(PTE2PFN(expected, ht->ht_level)));
 		pp = page_numtopp_nolock(PTE2PFN(expected, ht->ht_level));
 		ASSERT(pp != NULL);
 		if (PTE_GET(expected, PT_MOD))
@@ -4565,7 +4561,6 @@ hat_kpm_pfn2va(pfn_t pfn)
 {
 	uintptr_t vaddr = (uintptr_t)kpm_vbase + mmu_ptob(pfn);
 
-	ASSERT(!pfn_is_foreign(pfn));
 	return ((caddr_t)vaddr);
 }
 

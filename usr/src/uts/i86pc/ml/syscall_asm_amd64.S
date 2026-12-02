@@ -401,8 +401,6 @@ noprod_sys_syscall:
 	movq	%gs:CPU_THREAD, %r15
 	movq	T_STACK(%r15), %rsp	/* switch from user to kernel stack */
 
-	ASSERT_UPCALL_MASK_IS_SET
-
 	movl	$UCS_SEL, REGOFF_CS(%rsp)
 	movq	%rcx, REGOFF_RIP(%rsp)		/* syscall: %rip -> %rcx */
 	movq	%r11, REGOFF_RFL(%rsp)		/* syscall: %rfl -> %r11d */
@@ -625,7 +623,6 @@ _syscall_invoke:
 	 * SYSRET or we could end up breaking brand support. See label usage
          * in sn1_brand_syscall_callback for an example.
          */
-	ASSERT_UPCALL_MASK_IS_SET
         ALTENTRY(nopop_sys_syscall_swapgs_sysretq)
 	jmp	tr_sysretq
         /*NOTREACHED*/
@@ -858,7 +855,6 @@ _syscall32_save:
 
 	movl	REGOFF_RSP(%rsp), %esp
 
-	ASSERT_UPCALL_MASK_IS_SET
         ALTENTRY(nopop_sys_syscall32_swapgs_sysretl)
 	jmp	tr_sysretl
         SET_SIZE(nopop_sys_syscall32_swapgs_sysretl)

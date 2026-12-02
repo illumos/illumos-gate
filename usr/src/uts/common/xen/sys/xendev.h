@@ -86,20 +86,20 @@ extern "C" {
  *	- Only applies to CDROM devices.
  *
  * XBV_MEDIA_REQ_NONE
- * 	- XBP_MEDIA_REQ property valud
+ *	- XBP_MEDIA_REQ property valud
  *	- Set and consumed by both the frontend and backend.
  *	- Indicates that there are no currently outstanding media requet
  *	  operations.
  *
  * XBV_MEDIA_REQ_LOCK
- * 	- XBP_MEDIA_REQ property valud
+ *	- XBP_MEDIA_REQ property valud
  *	- Set by the frontend, consumed by the backend.
  *	- Indicates to the backend that the currenct media is locked
  *	  and changes to the media (via xm block-configure for example)
  *	  should not be allowed.
  *
  * XBV_MEDIA_REQ_EJECT
- * 	- XBP_MEDIA_REQ property valud
+ *	- XBP_MEDIA_REQ property valud
  *	- Set by the frontend, consumed by the backend.
  *	- Indicates to the backend that the currenct media should be ejected.
  *	  This means that the backend should close it's connection to
@@ -286,9 +286,6 @@ typedef struct xendev_ring {
 int	xvdi_alloc_ring(dev_info_t *, size_t, size_t, grant_ref_t *,
 	xendev_ring_t **);
 void	xvdi_free_ring(xendev_ring_t *);
-int	xvdi_map_ring(dev_info_t *, size_t, size_t, grant_ref_t,
-	xendev_ring_t **);
-void	xvdi_unmap_ring(xendev_ring_t *);
 uint_t	xvdi_ring_avail_slots(xendev_ring_t *);
 int	xvdi_ring_has_unconsumed_requests(xendev_ring_t *);
 int	xvdi_ring_has_incomp_request(xendev_ring_t *);

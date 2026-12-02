@@ -23,6 +23,7 @@
  * Use is subject to license terms.
  *
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 #ifndef _SYS_PC_MMU_H
@@ -38,8 +39,6 @@ extern "C" {
  * WARNING: this header file is used by both dboot and i86pc, so don't go using
  * normal kernel headers.
  */
-
-#define	IN_HYPERVISOR_VA(va) (__lintzero)
 
 void reload_cr3(void);
 

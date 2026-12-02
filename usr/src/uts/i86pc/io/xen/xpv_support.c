@@ -241,39 +241,6 @@ xen_printf(const char *fmt, ...)
 }
 
 /*
- * Stub functions to get the FE drivers to build, and to catch drivers that
- * misbehave in HVM domains.
- */
-/*ARGSUSED*/
-void
-xen_release_pfn(pfn_t pfn)
-{
-	panic("xen_release_pfn() is not supported in HVM domains");
-}
-
-/*ARGSUSED*/
-void
-reassign_pfn(pfn_t pfn, mfn_t mfn)
-{
-	panic("reassign_pfn() is not supported in HVM domains");
-}
-
-/*ARGSUSED*/
-long
-balloon_free_pages(uint_t page_cnt, mfn_t *mfns, caddr_t kva, pfn_t *pfns)
-{
-	panic("balloon_free_pages() is not supported in HVM domains");
-	return (0);
-}
-
-/*ARGSUSED*/
-void
-balloon_drv_added(int64_t delta)
-{
-	panic("balloon_drv_added() is not supported in HVM domains");
-}
-
-/*
  * Add a mapping for the machine page at the given virtual address.
  */
 void
