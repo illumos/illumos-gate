@@ -5213,7 +5213,7 @@ cpuid_pass_extended(cpu_t *cpu, void *_arg __unused)
 			cpi->cpi_xsave.pkru_offset = cp->cp_ebx;
 		}
 
-		if (is_x86_feature(x86_featureset, X86FSET_XSAVE)) {
+		if (!is_x86_feature(x86_featureset, X86FSET_XSAVE)) {
 			xsave_state_size = 0;
 		} else if (cpuid_d_valid) {
 			xsave_state_size = cpi->cpi_xsave.xsav_max_size;
