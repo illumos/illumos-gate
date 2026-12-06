@@ -961,6 +961,7 @@ xhci_endpoint_tick(void *arg)
 {
 	int ret;
 	xhci_transfer_t *xt;
+	usba_pipe_handle_data_t *ph;
 	xhci_endpoint_t *xep = arg;
 	xhci_device_t *xd = xep->xep_xd;
 	xhci_t *xhcip = xep->xep_xhci;
@@ -1036,8 +1037,42 @@ xhci_endpoint_tick(void *arg)
 		return;
 	}
 
+	/*
+	 * Verify that the request we want to time out is still at the head of
+	 * the transfer list. It may have been completed normally while we
+	 * dropped the lock during the call to xhci_endpoint_quiesce(). If so,
+	 * there is nothing left to time out. The endpoint is stopped, so point
+	 * the controller at the current ring position and ring the doorbell so
+	 * that anything queued behind the completed request resumes.
+	 */
+	if (list_head(&xep->xep_transfers) != xt) {
+		mutex_exit(&xhcip->xhci_lock);
+		ret = xhci_command_set_tr_dequeue(xhcip, xd, xep);
+		mutex_enter(&xhcip->xhci_lock);
+		xep->xep_state &= ~(XHCI_ENDPOINT_QUIESCE |
+		    XHCI_ENDPOINT_TIMED_OUT);
+		if (ret != USB_SUCCESS) {
+			xhci_error(xhcip, "failed to restart endpoint %u of "
+			    "device on slot %d and port %d after a timeout "
+			    "raced a completion: will retry on next timeout",
+			    xep->xep_num, xd->xd_slot, xd->xd_port);
+		}
+		if ((xep->xep_state & XHCI_ENDPOINT_TEARDOWN) == 0) {
+			if (ret == USB_SUCCESS)
+				(void) xhci_endpoint_ring(xhcip, xd, xep);
+			xep->xep_timeout = timeout(xhci_endpoint_tick, xep,
+			    drv_usectohz(XHCI_TICK_TIMEOUT_US));
+		} else {
+			xep->xep_timeout = 0;
+		}
+		mutex_exit(&xhcip->xhci_lock);
+		cv_broadcast(&xep->xep_state_cv);
+		return;
+	}
+
 	xhci_ring_skip_transfer(&xep->xep_ring, xt);
 	(void) list_remove_head(&xep->xep_transfers);
+	ph = xep->xep_pipe;
 	mutex_exit(&xhcip->xhci_lock);
 
 	/*
@@ -1049,10 +1084,28 @@ xhci_endpoint_tick(void *arg)
 	 * done to set things up, it'd be odd if this did fail.
 	 */
 	ret = xhci_command_set_tr_dequeue(xhcip, xd, xep);
+
+	/*
+	 * Before we release the endpoint to everyone else, ensure that we've
+	 * told USBA that this request is done. Clearing the quiesce and
+	 * timeout flags wakes threads blocked in xhci_endpoint_serialize(),
+	 * such as a pipe reset. The request is no longer on xep_transfers, so
+	 * such a reset would not flush it, and USBA could let the client free
+	 * the request before we return it.
+	 *
+	 * Because we never time out periodic related activity, we will always
+	 * have the request on the transfer.
+	 */
+	ASSERT(xt->xt_usba_req != NULL);
+	usba_hcdi_cb(ph, xt->xt_usba_req, USB_CR_TIMEOUT);
+	xhci_transfer_free(xhcip, xt);
+
 	mutex_enter(&xhcip->xhci_lock);
 	xep->xep_state &= ~XHCI_ENDPOINT_QUIESCE;
 	if (ret == USB_SUCCESS) {
 		xep->xep_state &= ~XHCI_ENDPOINT_TIMED_OUT;
+		if ((xep->xep_state & XHCI_ENDPOINT_TEARDOWN) == 0)
+			(void) xhci_endpoint_ring(xhcip, xd, xep);
 	} else {
 		xhci_error(xhcip, "failed to successfully set transfer ring "
 		    "dequeue pointer of timed out endpoint %u of "
@@ -1060,18 +1113,14 @@ xhci_endpoint_tick(void *arg)
 		    "please use cfgadm to recover", xep->xep_num, xd->xd_slot,
 		    xd->xd_port);
 	}
-	xep->xep_timeout = timeout(xhci_endpoint_tick, xep,
-	    drv_usectohz(XHCI_TICK_TIMEOUT_US));
+	if ((xep->xep_state & XHCI_ENDPOINT_TEARDOWN) == 0) {
+		xep->xep_timeout = timeout(xhci_endpoint_tick, xep,
+		    drv_usectohz(XHCI_TICK_TIMEOUT_US));
+	} else {
+		xep->xep_timeout = 0;
+	}
 	mutex_exit(&xhcip->xhci_lock);
 	cv_broadcast(&xep->xep_state_cv);
-
-	/*
-	 * Because we never time out periodic related activity, we will always
-	 * have the request on the transfer.
-	 */
-	ASSERT(xt->xt_usba_req != NULL);
-	usba_hcdi_cb(xep->xep_pipe, xt->xt_usba_req, USB_CR_TIMEOUT);
-	xhci_transfer_free(xhcip, xt);
 }
 
 /*
