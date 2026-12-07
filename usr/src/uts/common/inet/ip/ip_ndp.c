@@ -24,6 +24,7 @@
 
 /*
  * Copyright (c) 2019, Joyent, Inc.
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/types.h>
@@ -2670,20 +2671,36 @@ nce_timer(void *arg)
 				    ill->ill_reachable_retrans_time);
 			}
 		} else if (ncec->ncec_pcnt < 0) {
-			/* No hope, delete the ncec */
-			/* Tell datapath it went bad */
-			ncec->ncec_state = ND_UNREACHABLE;
-			mutex_exit(&ncec->ncec_lock);
-			if (ip_debug > 2) {
-				/* ip1dbg */
-				pr_addr_dbg("nce_timer: Delete NCE for"
-				    " dst %s\n", (isv6? AF_INET6: AF_INET),
-				    &ncec->ncec_addr);
-			}
-			/* if static ARP can't delete. */
-			if ((ncec->ncec_flags & NCE_F_STATIC) == 0)
+			if ((ncec->ncec_flags & NCE_F_STATIC) != 0) {
+				/*
+				 * A static entry is not deleted. Mark it stale
+				 * so that packets are still sent to its
+				 * link-layer address and it is probed again
+				 * when it is next used.
+				 */
+				ncec->ncec_state = ND_STALE;
+				mutex_exit(&ncec->ncec_lock);
+				if (ip_debug > 2) {
+					pr_addr_dbg(
+					    "nce_timer: Mark static NCE stale "
+					    "for dst %s\n",
+					    (isv6 ? AF_INET6: AF_INET),
+					    &ncec->ncec_addr);
+				}
+			} else {
+				/* No hope, delete the ncec */
+				/* Tell datapath it went bad */
+				ncec->ncec_state = ND_UNREACHABLE;
+				mutex_exit(&ncec->ncec_lock);
+				if (ip_debug > 2) {
+					/* ip1dbg */
+					pr_addr_dbg("nce_timer: Delete NCE for"
+					    " dst %s\n",
+					    (isv6? AF_INET6: AF_INET),
+					    &ncec->ncec_addr);
+				}
 				ncec_delete(ncec);
-
+			}
 		} else if (!NCE_PUBLISH(ncec)) {
 			/*
 			 * Probe count is 0 for a dynamic entry (one that we
