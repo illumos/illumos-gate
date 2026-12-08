@@ -87,6 +87,7 @@ scripts/onu.sh
 scripts/protocmp.terse
 scripts/utf8check
 scripts/validate_flg
+scripts/validate_gitignore
 scripts/validate_paths
 scripts/validate_pkg
 scripts/wdiff

@@ -2132,6 +2132,19 @@ if [ "$w_FLAG" = "y" -a "$build_ok" = "y" ]; then
 	fi
 fi
 
+if [ "$SCM_TYPE" == git ]; then
+	echo "\n==== Check git status ====\n" | tee -a $LOGFILE \
+		>>$mail_msg_file
+
+	if validate_gitignore 2>&1 >$TMPDIR/validate.out; then
+		:
+	else
+		build_extras_ok=n
+	fi
+	cat $TMPDIR/validate.out >> $mail_msg_file
+	cat $TMPDIR/validate.out >> $LOGFILE
+fi
+
 END_DATE=`date`
 echo "==== Nightly $maketype build completed: $END_DATE ====" | \
     tee -a $LOGFILE >> $build_time_file
