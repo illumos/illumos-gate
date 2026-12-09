@@ -291,6 +291,7 @@ vnic_unicast_add(vnic_ioc_t *ioc, mac_handle_t mh, mac_client_handle_t mch,
 		 * Allocating a factory MAC address failed, generate a
 		 * random MAC address instead.
 		 */
+		ioc->vi_diag = VNIC_IOC_DIAG_NONE;
 		/* FALLTHROUGH */
 
 	case VNIC_MAC_ADDR_TYPE_RANDOM:

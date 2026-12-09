@@ -617,11 +617,8 @@ i_dladm_vnic_common(dladm_handle_t handle, int cmd, dladm_vnic_attr_t *attrp,
 	}
 
 done:
-	if (status != DLADM_STATUS_OK) {
+	if (status != DLADM_STATUS_OK)
 		(void) i_dladm_vnic_delete_sys(handle, attrp->va_vnic_id);
-		(void) dladm_destroy_datalink_id(handle, attrp->va_vnic_id,
-		    flags);
-	}
 
 	return (status);
 }
@@ -640,7 +637,6 @@ dladm_vnic_create(dladm_handle_t handle, const char *vnic,
 	dladm_status_t status;
 	boolean_t is_vlan;
 	boolean_t is_etherstub;
-	boolean_t vnic_created = B_FALSE;
 	boolean_t conf_created = B_FALSE;
 
 	/*
@@ -694,9 +690,7 @@ dladm_vnic_create(dladm_handle_t handle, const char *vnic,
 
 	status = i_dladm_vnic_common(handle, VNIC_IOC_CREATE, attrp, class,
 	    proplist, errs, flags, &pclass, conf);
-	if (status == DLADM_STATUS_OK) {
-		vnic_created = B_TRUE;
-	} else if (status == DLADM_STATUS_ADDRNOTAVAIL &&
+	if (status == DLADM_STATUS_ADDRNOTAVAIL &&
 	    !is_etherstub && pclass == DATALINK_CLASS_OVERLAY) {
 		char errmsg[DLADM_STRSIZE];
 
@@ -713,9 +707,6 @@ done:
 		if (conf_created)
 			(void) dladm_remove_conf(handle, attrp->va_vnic_id);
 
-		if (vnic_created)
-			(void) i_dladm_vnic_delete_sys(handle,
-			    attrp->va_vnic_id);
 		(void) dladm_destroy_datalink_id(handle, attrp->va_vnic_id,
 		    flags);
 	}

@@ -64,6 +64,7 @@ dladm_vlan_create(dladm_handle_t handle, const char *vlan, datalink_id_t linkid,
     uint16_t vid, dladm_arg_list_t *proplist, uint32_t flags,
     datalink_id_t *vlan_id_out)
 {
+	dladm_status_t status;
 	dladm_vnic_attr_t attr;
 
 	if (vid == VLAN_ID_NONE)
@@ -76,10 +77,12 @@ dladm_vlan_create(dladm_handle_t handle, const char *vlan, datalink_id_t linkid,
 
 	flags |= DLADM_OPT_VLAN;
 
-	if (vlan_id_out != NULL)
-		*vlan_id_out = vid;
+	status = dladm_vnic_create(handle, vlan, &attr, proplist, NULL, flags);
 
-	return (dladm_vnic_create(handle, vlan, &attr, proplist, NULL, flags));
+	if (vlan_id_out != NULL && status == DLADM_STATUS_OK)
+		*vlan_id_out = attr.va_vnic_id;
+
+	return (status);
 }
 
 /*
