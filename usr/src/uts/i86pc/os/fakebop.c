@@ -1379,10 +1379,14 @@ build_boot_properties(struct xboot_info *xbp)
 				continue;
 
 			if (bm[i].bm_type == BMT_ENV) {
-				if (benv == NULL)
+				if (benv == NULL) {
 					benv = &bm[i];
-				else
+					(void) snprintf(modid, sizeof (modid),
+					    "module-perm-%u", midx);
+					bsetprop64(modid, 0444);
+				} else {
 					continue;
+				}
 			}
 
 			(void) snprintf(modid, sizeof (modid),

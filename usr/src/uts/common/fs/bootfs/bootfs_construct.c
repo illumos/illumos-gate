@@ -215,12 +215,13 @@ bootfs_mknode(bootfs_t *bfs, bootfs_node_t *parent, bootfs_node_t **outp,
  */
 static int
 bootfs_construct_entry(bootfs_t *bfs, uintptr_t addr, uint64_t size,
-    const char *mname)
+    const char *mname, mode_t perm)
 {
 	char *sp;
 	size_t nlen;
 	int ret;
 	bootfs_node_t *nbnp;
+	vattr_t vattr;
 
 	const char *p = mname;
 	bootfs_node_t *bnp = bfs->bfs_rootvn;
@@ -259,7 +260,10 @@ bootfs_construct_entry(bootfs_t *bfs, uintptr_t addr, uint64_t size,
 	}
 
 	nlen = strlen(p);
-	ret = bootfs_mknode(bfs, bnp, &nbnp, p, nlen, &bootfs_vattr_reg,
+	vattr = bootfs_vattr_reg;
+	vattr.va_mode = perm;
+
+	ret = bootfs_mknode(bfs, bnp, &nbnp, p, nlen, &vattr,
 	    addr, size);
 	if (ret != 0)
 		return (ret);
@@ -280,6 +284,7 @@ bootfs_construct_entry(bootfs_t *bfs, uintptr_t addr, uint64_t size,
  *   - module-size-%d	int64_t size, in bytes, of the boot time module.
  *   - module-addr-%d	The address of the boot time module
  *   - module-name-%d	The string name of the boot time module
+ *   - module-perm-%d   The permission bits for the boot time module
  *
  * Note that the module-size and module-addr fields are always 64-bit values
  * regardless of being on a 32-bit or 64-bit kernel. module-name is a string
@@ -293,9 +298,10 @@ void
 bootfs_construct(bootfs_t *bfs)
 {
 	uint_t id = 0;
-	char paddr[64], psize[64], pname[64], *mname;
+	char paddr[64], psize[64], pname[64], pperm [64], *mname;
 	dev_info_t *root;
 	uint64_t size, addr;
+	mode_t perm;
 	int ret;
 
 	bootfs_mkroot(bfs);
@@ -317,6 +323,10 @@ bootfs_construct(bootfs_t *bfs)
 		    sizeof (paddr))
 			break;
 
+		if (snprintf(pperm, sizeof (pperm), "module-perm-%d", id) >=
+		    sizeof (pperm))
+			break;
+
 		addr = (uint64_t)ddi_prop_get_int64(DDI_DEV_T_ANY, root,
 		    DDI_PROP_DONTPASS, paddr, 0);
 		if (addr == 0 || addr == DDI_PROP_NOT_FOUND)
@@ -327,11 +337,16 @@ bootfs_construct(bootfs_t *bfs)
 		if (size == 0 || size == DDI_PROP_NOT_FOUND)
 			break;
 
+		perm = (mode_t)ddi_prop_get_int64(DDI_DEV_T_ANY, root,
+		    DDI_PROP_DONTPASS, pperm, bootfs_vattr_reg.va_mode);
+		perm &= 0777;
+		perm |= S_IFREG;
+
 		if (ddi_prop_lookup_string(DDI_DEV_T_ANY, root,
 		    DDI_PROP_DONTPASS, pname, &mname) != DDI_PROP_SUCCESS)
 			break;
 
-		ret = bootfs_construct_entry(bfs, addr, size, mname);
+		ret = bootfs_construct_entry(bfs, addr, size, mname, perm);
 		if (ret == EINVAL)
 			bfs->bfs_stat.bfss_ndiscards.value.ui32++;
 		if (ret == EEXIST)
