@@ -11033,7 +11033,7 @@ ip_snmp_get2_v4(ire_t *ire, iproutedata_t *ird)
 
 	re->ipRouteInfo.re_frag_flag	= 0;
 	re->ipRouteInfo.re_rtt		= 0;
-	re->ipRouteInfo.re_src_addr	= 0;
+	re->ipRouteInfo.re_src_addr	= ire->ire_setsrc_addr;
 	re->ipRouteInfo.re_ref		= ire->ire_refcnt;
 	re->ipRouteInfo.re_obpkt	= ire->ire_ob_pkt_count;
 	re->ipRouteInfo.re_ibpkt	= ire->ire_ib_pkt_count;
@@ -11138,6 +11138,7 @@ ip_snmp_get2_v6_route(ire_t *ire, iproutedata_t *ird)
 
 	mutex_enter(&ire->ire_lock);
 	re->ipv6RouteNextHop = ire->ire_gateway_addr_v6;
+	re->ipv6RouteInfo.re_src_addr = ire->ire_setsrc_addr_v6;
 	mutex_exit(&ire->ire_lock);
 
 	/* remote(4), local(3), or discard(2) */
@@ -11160,7 +11161,6 @@ ip_snmp_get2_v6_route(ire_t *ire, iproutedata_t *ird)
 
 	re->ipv6RouteInfo.re_frag_flag	= 0;
 	re->ipv6RouteInfo.re_rtt	= 0;
-	re->ipv6RouteInfo.re_src_addr	= ipv6_all_zeros;
 	re->ipv6RouteInfo.re_obpkt	= ire->ire_ob_pkt_count;
 	re->ipv6RouteInfo.re_ibpkt	= ire->ire_ib_pkt_count;
 	re->ipv6RouteInfo.re_ref	= ire->ire_refcnt;

@@ -3,6 +3,10 @@
  */
 
 /*
+ * Copyright 2026 Oxide Computer Company
+ */
+
+/*
  * Copyright (c) 1988, 1991, 1993
  *	The Regents of the University of California.  All rights reserved.
  *
@@ -1246,6 +1250,9 @@ rts_rtmget(mblk_t *mp, ire_t *ire, ire_t *ifire, const in6_addr_t *setsrc,
 	rtm = (rt_msghdr_t *)mp->b_rptr;
 	ifaddr = 0;
 	brdaddr = 0;
+	ifaddr6 = ipv6_all_zeros;
+	brdaddr6 = ipv6_all_zeros;
+	v4setsrc = INADDR_ANY;
 	rtm_flags = 0;
 
 	/*
@@ -1300,6 +1307,14 @@ rts_rtmget(mblk_t *mp, ire_t *ire, ire_t *ifire, const in6_addr_t *setsrc,
 		}
 	}
 
+	if (af == AF_INET) {
+		IN6_V4MAPPED_TO_IPADDR(setsrc, v4setsrc);
+		if (v4setsrc != INADDR_ANY)
+			rtm_addrs |= RTA_SRC;
+	} else if (!IN6_IS_ADDR_UNSPECIFIED(setsrc)) {
+		rtm_addrs |= RTA_SRC;
+	}
+
 	new_mp = rts_alloc_msg(RTM_GET, rtm_addrs, af, gc != NULL ? 1 : 0);
 	if (new_mp == NULL) {
 		if (gcgrp != NULL)
@@ -1321,19 +1336,12 @@ rts_rtmget(mblk_t *mp, ire_t *ire, ire_t *ifire, const in6_addr_t *setsrc,
 	ASSERT(af == AF_INET || af == AF_INET6);
 	switch (af) {
 	case AF_INET:
-		IN6_V4MAPPED_TO_IPADDR(setsrc, v4setsrc);
-		if (v4setsrc != INADDR_ANY)
-			rtm_addrs |= RTA_SRC;
-
 		rtm_flags = ire->ire_flags;
 		rts_fill_msg(RTM_GET, rtm_addrs, ire->ire_addr,
 		    ire->ire_mask, ire->ire_gateway_addr, v4setsrc,
 		    brdaddr, 0, ifaddr, ill, new_mp, gc);
 		break;
 	case AF_INET6:
-		if (!IN6_IS_ADDR_UNSPECIFIED(setsrc))
-			rtm_addrs |= RTA_SRC;
-
 		rtm_flags = ire->ire_flags;
 		rts_fill_msg_v6(RTM_GET, rtm_addrs, &ire->ire_addr_v6,
 		    &ire->ire_mask_v6, &ire->ire_gateway_addr_v6,

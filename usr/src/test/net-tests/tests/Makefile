@@ -11,12 +11,12 @@
 
 #
 # Copyright 2019 Joyent, Inc.
-# Copyright 2024 Oxide Computer Company
+# Copyright 2026 Oxide Computer Company
 #
 include $(SRC)/Makefile.master
 include $(SRC)/cmd/Makefile.cmd
 
-SUBDIRS = forwarding ipv6 simnet
+SUBDIRS = forwarding ipv6 route simnet
 SCRIPTS = net_common
 ROOTOPTPKG = $(ROOT)/opt/net-tests
 TESTDIR = $(ROOTOPTPKG)/tests

@@ -190,6 +190,8 @@ libmlrpc-tests/tests/netrlogon/samlogon_tests/samlogon
 libsec-tests/cmd/acl_fromtext
 libsec-tests/cmd/acl_totext
 
+net-tests/tests/route/mibsrc
+
 os-tests/tests/cores/secmapper/secmapper
 os-tests/tests/ddi_ufm/ufm-test
 os-tests/tests/ddi_ufm/ufm-test-cleanup
