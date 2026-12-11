@@ -842,12 +842,15 @@ bd_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 	if (bd->d_ops.o_devid_init != NULL) {
 		rv = bd->d_ops.o_devid_init(bd->d_private, dip, &bd->d_devid);
-		if (rv == DDI_SUCCESS) {
-			if (ddi_devid_register(dip, bd->d_devid) !=
-			    DDI_SUCCESS) {
+		if (rv != DDI_SUCCESS ||
+		    ddi_devid_register(dip, bd->d_devid) != DDI_SUCCESS) {
+			if (rv == DDI_SUCCESS) {
 				cmn_err(CE_WARN,
 				    "%s: unable to register devid", name);
 			}
+			if (bd->d_devid != NULL)
+				ddi_devid_free(bd->d_devid);
+			bd->d_devid = NULL;
 		}
 	}
 
@@ -940,8 +943,10 @@ bd_detach(dev_info_t *dip, ddi_detach_cmd_t cmd)
 	bd_destroy_errstats(bd);
 	cmlb_detach(bd->d_cmlbh, 0);
 	cmlb_free_handle(&bd->d_cmlbh);
-	if (bd->d_devid)
+	if (bd->d_devid) {
+		ddi_devid_unregister(dip);
 		ddi_devid_free(bd->d_devid);
+	}
 	kmem_cache_destroy(bd->d_cache);
 	mutex_destroy(&bd->d_ksmutex);
 	mutex_destroy(&bd->d_ocmutex);
