@@ -26,7 +26,7 @@
  * Copyright 2012 Nexenta Systems, Inc. All rights reserved.
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/bootconf.h>
@@ -198,8 +198,11 @@ ucode_write(xc_arg_t arg1, xc_arg_t unused2, xc_arg_t unused3)
 	if (!ucode_force_update) {
 		ucode->us_read_rev(uinfop);
 		uusp->new_rev = uinfop->cui_rev;
-		if (uinfop->cui_rev >= uusp->expected_rev)
+		if (uinfop->cui_rev > uusp->expected_rev ||
+		    (uinfop->cui_rev == uusp->expected_rev &&
+		    !ucode->us_reapply)) {
 			return (0);
+		}
 	}
 
 	if (!on_trap(&otd, OT_DATA_ACCESS)) {
@@ -485,7 +488,7 @@ ucode_finish(cpu_t *cp)
 		ASSERT3U(uinfop->cui_rev, ==, old_rev);
 		cmn_err(CE_WARN, ucode_failure_fmt, cp->cpu_id, old_rev,
 		    new_rev);
-	} else {
+	} else if (old_rev != new_rev) {
 		cmn_err(CE_CONT, ucode_success_fmt, cp->cpu_id, old_rev,
 		    new_rev);
 	}
@@ -591,7 +594,7 @@ retry:
 					goto retry;
 				}
 			}
-		} else {
+		} else if (old_rev != new_rev) {
 			cmn_err(CE_CONT, ucode_success_fmt, cp->cpu_id,
 			    old_rev, new_rev);
 		}

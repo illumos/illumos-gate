@@ -24,7 +24,7 @@
  *
  * Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2022 Joyent, Inc.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #ifndef	_SYS_UCODE_H
@@ -144,6 +144,7 @@ typedef struct ucode_source {
 	const char	*us_name;
 	uint32_t	us_write_msr;
 	bool		us_invalidate;
+	bool		us_reapply;
 	bool		(*us_select)(cpu_t *);
 	bool		(*us_capable)(cpu_t *);
 	void		(*us_file_reset)(void);

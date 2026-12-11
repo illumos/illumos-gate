@@ -26,7 +26,7 @@
  * Copyright 2012 Nexenta Systems, Inc. All rights reserved.
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 #include <sys/stdbool.h>
@@ -256,7 +256,12 @@ ucode_match_amd(uint16_t eq_sig, cpu_ucode_info_t *uinfop,
 		return (EM_NOMATCH);
 	}
 
-	if (uh->uh_patch_id <= uinfop->cui_rev && !ucode_force_update)
+	/*
+	 * A patch is applied even when the processor already reports its
+	 * revision. The threads of a core share the revision, but a patch can
+	 * make changes which only take effect on the thread that loads it.
+	 */
+	if (uh->uh_patch_id < uinfop->cui_rev && !ucode_force_update)
 		return (EM_HIGHERREV);
 
 	return (EM_OK);
@@ -497,6 +502,7 @@ static const ucode_source_t ucode_amd = {
 	.us_name		= "AMD microcode updater",
 	.us_write_msr		= MSR_AMD_PATCHLOADER,
 	.us_invalidate		= false,
+	.us_reapply		= true,
 	.us_select		= ucode_select_amd,
 	.us_capable		= ucode_capable_amd,
 	.us_file_reset		= ucode_file_reset_amd,
