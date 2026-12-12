@@ -39,6 +39,7 @@ file path=opt/header-tests/cfg/c-symbols/fcntl_h.cfg mode=0444
 file path=opt/header-tests/cfg/c-symbols/locale_h.cfg mode=0444
 file path=opt/header-tests/cfg/c-symbols/math_h.cfg mode=0444
 file path=opt/header-tests/cfg/c-symbols/netdb_h.cfg mode=0444
+file path=opt/header-tests/cfg/c-symbols/netinet_in_h.cfg mode=0444
 file path=opt/header-tests/cfg/c-symbols/pthread_h.cfg mode=0444
 file path=opt/header-tests/cfg/c-symbols/signal_h.cfg mode=0444
 file path=opt/header-tests/cfg/c-symbols/stdalign_h.cfg mode=0444
@@ -79,6 +80,7 @@ hardlink path=opt/header-tests/tests/c-symbols/fcntl_h target=setup
 hardlink path=opt/header-tests/tests/c-symbols/locale_h target=setup
 hardlink path=opt/header-tests/tests/c-symbols/math_h target=setup
 hardlink path=opt/header-tests/tests/c-symbols/netdb_h target=setup
+hardlink path=opt/header-tests/tests/c-symbols/netinet_in_h target=setup
 hardlink path=opt/header-tests/tests/c-symbols/pthread_h target=setup
 file path=opt/header-tests/tests/c-symbols/setup mode=0555
 hardlink path=opt/header-tests/tests/c-symbols/signal_h target=setup

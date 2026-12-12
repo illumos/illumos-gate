@@ -12,6 +12,7 @@
 #
 # Copyright 2014 Garrett D'Amore <garrett@damore.org>
 # Copyright 2018, Joyent, Inc.
+# Copyright 2026 Bill Sommerfeld <sommerfeld@hamachi.org>
 #
 
 include $(SRC)/Makefile.master
@@ -30,6 +31,7 @@ LINKS = \
 	locale_h \
 	math_h \
 	netdb_h \
+	netinet_in_h \
 	pthread_h \
 	stdalign_h \
 	stddef_h \

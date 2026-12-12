@@ -33,6 +33,7 @@ tests = [
 	'locale_h',
 	'math_h',
 	'netdb_h',
+	'netinet_in_h',
 	'pthread_h',
 	'signal_h',
 	'stdalign_h',

@@ -6,6 +6,7 @@
  * Copyright 2015, Joyent, Inc.
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2024 Oxide Computer Company
+ * Copyright 2026 Bill Sommerfeld <sommerfeld@hamachi.org>
  */
 /*
  * Copyright (c) 1982, 1986 Regents of the University of California.
@@ -41,9 +42,9 @@ extern "C" {
 
 #include <sys/types.h>
 
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 #include <sys/socket_impl.h>
-#endif	/* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif	/* !defined(_STRICT_POSIX) */
 
 #ifndef _SOCKLEN_T
 #define	_SOCKLEN_T
@@ -70,7 +71,7 @@ typedef	void		*Psocklen_t;
  * Symbols such as htonl() are required to be exposed through this file,
  * per XNS Issue 5. This is achieved by inclusion of <sys/byteorder.h>
  */
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__) || defined(_XPG5)
+#if !defined(_STRICT_POSIX) || defined(_XPG5)
 #include <sys/byteorder.h>
 #endif
 
@@ -100,7 +101,7 @@ typedef	uint32_t	in_addr_t;
 typedef uint32_t ipaddr_t;
 #endif
 
-#if !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX) || defined(_XPG6)
 
 struct in6_addr {
 	union {
@@ -137,7 +138,7 @@ struct in6_addr {
 
 typedef struct in6_addr in6_addr_t;
 
-#endif /* !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) || defined(_XPG6) */
 
 #ifndef _SA_FAMILY_T
 #define	_SA_FAMILY_T
@@ -185,9 +186,9 @@ typedef	uint16_t	sa_family_t;
 #define	IPPROTO_RAW		255		/* raw IP packet */
 #define	IPPROTO_MAX		256
 
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 #define	PROTO_SDP		257		/* Sockets Direct Protocol */
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 
 /*
  * Port/socket numbers: network standard functions
@@ -295,22 +296,22 @@ typedef	uint16_t	sa_family_t;
  *	should use only the s_addr field.
  */
 
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 #define	_S_un_b	S_un_b
 #define	_S_un_w	S_un_w
 #define	_S_addr	S_addr
 #define	_S_un	S_un
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 
 struct in_addr {
 	union {
 		struct { uint8_t s_b1, s_b2, s_b3, s_b4; } _S_un_b;
 		struct { uint16_t s_w1, s_w2; } _S_un_w;
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 		uint32_t _S_addr;
 #else
 		in_addr_t _S_addr;
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 	} _S_un;
 #define	s_addr	_S_un._S_addr		/* should be used for all code */
 #define	s_host	_S_un._S_un_b.s_b2	/* OBSOLETE: host on imp */
@@ -392,20 +393,20 @@ struct in_addr {
 #define	IN_LINKLOCAL(i)		(((i) & IN_AUTOCONF_MASK) == IN_AUTOCONF_NET)
 
 /* Well known 6to4 Relay Router Anycast address defined in RFC 3068 */
-#if !defined(_XPG4_2) || !defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 #define	INADDR_6TO4RRANYCAST	0xc0586301U	/* 192.88.99.1 */
-#endif	/* !defined(_XPG4_2) || !defined(__EXTENSIONS__) */
+#endif	/* !defined(_STRICT_POSIX) */
 
 #define	IN_LOOPBACKNET		127			/* official! */
 
 /*
  * Define a macro to stuff the loopback address into an Internet address
  */
-#if !defined(_XPG4_2) || !defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 #define	IN_SET_LOOPBACK_ADDR(a) \
 	{ (a)->sin_addr.s_addr  = htonl(INADDR_LOOPBACK); \
 	(a)->sin_family = AF_INET; }
-#endif /* !defined(_XPG4_2) || !defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 
 /*
  * IPv4 Socket address.
@@ -414,14 +415,14 @@ struct sockaddr_in {
 	sa_family_t	sin_family;
 	in_port_t	sin_port;
 	struct	in_addr sin_addr;
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 	char		sin_zero[8];
 #else
 	unsigned char	sin_zero[8];
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 };
 
-#if !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX) || defined(_XPG6)
 /*
  * IPv6 socket address.
  */
@@ -885,7 +886,7 @@ struct sockaddr_in6 {
 	(ntohl((addr2)->_S6_un._S6_u32[3]) & \
 	IN6_MASK_FROM_PREFIX(3, prefix))))
 
-#endif /* !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) || defined(_XPG6) */
 
 
 /*
@@ -938,7 +939,7 @@ struct sockaddr_in6 {
 #define	IP_DONTFRAG		0x1b	/* don't fragment packets */
 #define	IP_MINTTL		0x1c	/* minimum acceptable TTL */
 
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 /*
  * Different preferences that can be requested from IPSEC protocols.
  */
@@ -973,7 +974,7 @@ typedef struct ipsec_req {
  * #define	MCAST_JOIN_SOURCE_GROUP	0x2d
  * #define	MCAST_LEAVE_SOURCE_GROUP 0x2e
  */
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 
 /*
  * SunOS private (potentially not portable) IP_ option names
@@ -1013,7 +1014,7 @@ typedef struct ipsec_req {
 #define	IP_DEFAULT_MULTICAST_TTL  1	/* normally limit m'casts to 1 hop */
 #define	IP_DEFAULT_MULTICAST_LOOP 1	/* normally hear sends if a member */
 
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 /*
  * Argument structure for IP_ADD_MEMBERSHIP and IP_DROP_MEMBERSHIP.
  */
@@ -1032,6 +1033,10 @@ struct ip_mreq_source {
 	struct in_addr	imr_interface;	/* IP address of interface */
 };
 
+#endif /* !defined(_STRICT_POSIX) */
+
+#if !defined(_STRICT_POSIX) || defined(_XPG6)
+
 /*
  * Argument structure for IPV6_JOIN_GROUP and IPV6_LEAVE_GROUP on
  * IPv6 addresses.
@@ -1040,6 +1045,10 @@ struct ipv6_mreq {
 	struct in6_addr	ipv6mr_multiaddr;	/* IPv6 multicast addr */
 	unsigned int	ipv6mr_interface;	/* interface index */
 };
+
+#endif /* !defined(_STRICT_POSIX) || defined(_XPG6) */
+
+#if !defined(_STRICT_POSIX)
 
 /*
  * Use #pragma pack() construct to force 32-bit alignment on amd64.
@@ -1175,7 +1184,7 @@ extern int inet6_opt_find(void *extbufp, socklen_t extlen, int offset,
 	uint8_t type, socklen_t *lenp, void **databufp);
 extern int inet6_opt_get_val(void *databuf, int offset, void *val,
 	socklen_t vallen);
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 
 /*
  * Argument structure for IP_ADD_PROXY_ADDR.
@@ -1188,7 +1197,7 @@ typedef struct {
 } in_prefix_t;
 
 
-#if !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX) || defined(_XPG6)
 /*
  * IPv6 options
  */
@@ -1217,9 +1226,9 @@ typedef struct {
 #define	INET6_ADDRSTRLEN	46	/* max len of IPv6 addr in ascii */
 					/* standard colon-hex notation. */
 
-#endif /* !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) || defined(_XPG6) */
 
-#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX)
 
 /*
  * IPV6_ADD_MEMBERSHIP and IPV6_DROP_MEMBERSHIP are being kept
@@ -1268,7 +1277,16 @@ typedef struct {
 #define	IPV6_RECVPATHMTU	0x24	/* receive PMTU info */
 #define	IPV6_PATHMTU		0x25	/* get the PMTU */
 #define	IPV6_TCLASS		0x26	/* traffic class */
+
+#endif /* !defined(_STRICT_POSIX) */
+
+#if !defined(_STRICT_POSIX) || defined(_XPG6)
+
 #define	IPV6_V6ONLY		0x27	/* v6 only socket option */
+
+#endif /* !defined(_STRICT_POSIX) || defined(_XPG6) */
+
+#if !defined(_STRICT_POSIX)
 
 /*
  * enable/disable receipt of both both IPV6_DSTOPTS headers.
@@ -1320,12 +1338,12 @@ typedef struct {
  */
 #define	IPV6_PAD1_OPT		0	/* pad byte in IPv6 extension hdrs */
 
-#endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) */
 
 /*
  * Extern declarations for pre-defined global const variables
  */
-#if !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__)
+#if !defined(_STRICT_POSIX) || defined(_XPG6)
 #ifndef _KERNEL
 #ifdef __STDC__
 extern const struct in6_addr in6addr_any;
@@ -1335,7 +1353,7 @@ extern struct in6_addr in6addr_any;
 extern struct in6_addr in6addr_loopback;
 #endif
 #endif
-#endif /* !defined(_XPG4_2) || defined(_XPG6) || defined(__EXTENSIONS__) */
+#endif /* !defined(_STRICT_POSIX) || defined(_XPG6) */
 
 #ifdef	__cplusplus
 }

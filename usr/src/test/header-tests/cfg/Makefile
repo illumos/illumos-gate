@@ -12,6 +12,7 @@
 #
 # Copyright 2015 Garrett D'Amore <garrett@damore.org>
 # Copyright (c) 2012 by Delphix. All rights reserved.
+# Copyright 2026 Bill Sommerfeld <sommerfeld@hamachi.org>
 #
 
 include $(SRC)/Makefile.master
@@ -26,6 +27,7 @@ CFGS = README \
 	c-symbols/locale_h.cfg \
 	c-symbols/math_h.cfg \
 	c-symbols/netdb_h.cfg \
+	c-symbols/netinet_in_h.cfg \
 	c-symbols/pthread_h.cfg \
 	c-symbols/signal_h.cfg \
 	c-symbols/stdalign_h.cfg \
