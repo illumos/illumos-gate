@@ -1881,8 +1881,7 @@ typedef struct enahw_tx_data_desc {
 /* common: ena_eth_io_tx_meta_desc */
 typedef struct enahw_tx_meta_desc {
 	/*
-	 * 9-0	  Request ID Low [9-0] (REQ_ID_LO)
-	 * 13-10  Reserved Zero
+	 * 13-0	  Reserved Zero
 	 * 14	  Extended Metadata Valid (EXT_VALID)
 	 *
 	 *	When set this descriptor contains valid extended
@@ -1913,8 +1912,7 @@ typedef struct enahw_tx_meta_desc {
 	uint32_t etmd_len_ctrl;
 
 	/*
-	 * 5-0	  Request ID High Bits [15-10] (REQ_ID_HI)
-	 * 31-6	  Reserved Zero
+	 * 31-0	  Reserved Zero
 	 */
 	uint32_t etmd_word1;
 
@@ -1934,7 +1932,6 @@ typedef struct enahw_tx_meta_desc {
 	uint32_t etmd_reserved;
 } enahw_tx_meta_desc_t;
 
-#define	ENAHW_TX_META_DESC_REQ_ID_LO_MASK	GENMASK(9, 0)
 #define	ENAHW_TX_META_DESC_EXT_VALID_SHIFT	14
 #define	ENAHW_TX_META_DESC_EXT_VALID_MASK	BIT(14)
 #define	ENAHW_TX_META_DESC_MSS_HI_SHIFT		16
@@ -1950,7 +1947,6 @@ typedef struct enahw_tx_meta_desc {
 #define	ENAHW_TX_META_DESC_FIRST_MASK		BIT(26)
 #define	ENAHW_TX_META_DESC_LAST_MASK		BIT(27)
 #define	ENAHW_TX_META_DESC_COMP_REQ_MASK	BIT(28)
-#define	ENAHW_TX_META_DESC_REQ_ID_HI_MASK	GENMASK(5, 0)
 
 #define	ENAHW_TX_META_DESC_L3_HDR_LEN_MASK	GENMASK(7, 0)
 #define	ENAHW_TX_META_DESC_L3_HDR_OFF_SHIFT	8

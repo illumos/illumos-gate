@@ -856,6 +856,7 @@ typedef struct ena {
 	enahw_llq_num_descs_before_header_t	ena_llq_num_descs_before_header;
 	enahw_llq_stride_ctrl_t			ena_llq_stride_ctrl;
 	uint16_t				ena_llq_max_tx_burst_size;
+	bool					ena_llq_limit_tx_burst;
 
 	uint32_t		ena_tx_max_sq_num;
 	uint32_t		ena_tx_max_sq_num_descs;
