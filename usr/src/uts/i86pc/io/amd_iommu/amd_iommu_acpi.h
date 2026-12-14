@@ -49,7 +49,8 @@ extern "C" {
 #define	AMD_IOMMU_ACPI_VA_SIZE		(21 << 16 | 15)
 #define	AMD_IOMMU_ACPI_PA_SIZE		(14 << 16 | 8)
 #define	AMD_IOMMU_ACPI_GVA_SIZE		(7 << 16 | 5)
-#define	AMD_IOMMU_ACPI_IVINFO_RSV2	(4 << 16 | 1)
+#define	AMD_IOMMU_ACPI_IVINFO_RSV2	(4 << 16 | 2)
+#define	AMD_IOMMU_ACPI_IVINFO_DMA_REMAP	(1 << 16 | 1)
 #define	AMD_IOMMU_ACPI_IVINFO_EFRSUP	(0 << 16 | 0)
 
 /*
