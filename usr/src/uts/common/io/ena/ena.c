@@ -2025,9 +2025,6 @@ ena_cleanup_txqs(ena_t *ena, bool resetting)
  *
  * The existing DMA memory regions for the admin queue, async event queue and
  * host information are preserved but have their contents zeroed.
- * Experimentation has shown that the device hangs onto old async event queue
- * addresses, even through a reset, with surprising results if the addresses
- * happen to change.
  *
  * We clean up all of the Tx and Rx ring descriptors and the TCBs but leave the
  * allocated memory for the ring data and mutexes intact. Pointers to this
@@ -2092,8 +2089,20 @@ ena_reset(ena_t *ena, const enahw_reset_reason_t reason)
 
 	ena_release_all_cmd_ctx(ena);
 
-	if (!ena_admin_cq_init(ena) || !ena_admin_sq_init(ena)) {
+	if (!ena_admin_sq_init(ena) || !ena_admin_cq_init(ena)) {
 		ena_err(ena, "reset: failed to program admin queues");
+		goto out;
+	}
+
+	/*
+	 * As in ena_attach_device_init(), the AENQ registers must be
+	 * programmed along with those of the admin queues, before the first
+	 * admin command is submitted. A device which sees a command first
+	 * reports that it supports no AENQ groups, doesn't send keepalives and
+	 * ends up with its fatal error status bit set.
+	 */
+	if (!ena_aenq_init(ena)) {
+		ena_err(ena, "reset: failed to program aenq");
 		goto out;
 	}
 
@@ -2102,7 +2111,7 @@ ena_reset(ena_t *ena, const enahw_reset_reason_t reason)
 		goto out;
 	}
 
-	if (!ena_aenq_init(ena) || !ena_aenq_configure(ena)) {
+	if (!ena_aenq_configure(ena)) {
 		ena_err(ena, "reset: failed to configure aenq");
 		goto out;
 	}
