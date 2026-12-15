@@ -228,7 +228,7 @@ tem_internal_init(struct tem_vt_state *ptem,
 	width = tems.ts_c_dimension.width;
 	height = tems.ts_c_dimension.height;
 
-	size = width * sizeof (tem_char_t);
+	size = width * sizeof (*ptem->tvs_outbuf);
 	ptem->tvs_outbuf = malloc(size);
 	if (ptem->tvs_outbuf == NULL)
 		panic("out of memory in tem_internal_init()\n");
