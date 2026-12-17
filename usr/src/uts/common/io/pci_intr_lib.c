@@ -22,6 +22,7 @@
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2013 Pluribus Networks, Inc.
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 /*
@@ -288,6 +289,10 @@ pci_msi_configure(dev_info_t *rdip, int type, int count, int inum,
  *
  * Unconfigure address/data and number MSI/Xs fields in the MSI/X
  * capability structure.
+ *
+ * This is duplicated in apic_common.c as apic_pci_msi_unconfigure()
+ * to avoid a deadlock situation on certain mp systems that use MSI
+ * interrupts. Ensure that these two functions stay in sync.
  */
 /* ARGSUSED */
 int
@@ -436,6 +441,10 @@ finished:
  * NOTE: It is the nexus driver's responsibility to set the MSI/X
  * interrupt's mask bit in the MSI/X capability structure before the
  * interrupt can be disabled.
+ *
+ * This is duplicated in apic_common.c as apic_pci_msi_disable_mode()
+ * to avoid a deadlock situation on certain mp systems that use MSI
+ * interrupts. Ensure that these two functions stay in sync.
  */
 int
 pci_msi_disable_mode(dev_info_t *rdip, int type)

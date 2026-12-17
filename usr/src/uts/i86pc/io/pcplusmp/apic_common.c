@@ -26,6 +26,7 @@
  * Copyright 2021 Joyent, Inc.
  * Copyright (c) 2016, 2017 by Delphix. All rights reserved.
  * Copyright 2019 Joshua M. Clulow <josh@sysmgr.org>
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 /*
@@ -1827,10 +1828,9 @@ apic_check_msi_support()
 /*
  * apic_pci_msi_unconfigure:
  *
- * This and next two interfaces are copied from pci_intr_lib.c
- * Do ensure that these two files stay in sync.
- * These needed to be copied over here to avoid a deadlock situation on
- * certain mp systems that use MSI interrupts.
+ * This is duplicated from pci_intr_lib.c's pci_msi_unconfigure()
+ * to avoid a deadlock situation on certain mp systems that use MSI
+ * interrupts. Ensure that these two functions stay in sync.
  *
  * IMPORTANT regards next three interfaces:
  * i) are called only for MSI/X interrupts.
@@ -1883,12 +1883,19 @@ apic_pci_msi_unconfigure(dev_info_t *rdip, int type, int inum)
 		/* Reset the "data" and "addr" bits */
 		ddi_put32(msix_p->msix_tbl_hdl,
 		    (uint32_t *)(off + PCI_MSIX_DATA_OFFSET), 0);
-		ddi_put64(msix_p->msix_tbl_hdl, (uint64_t *)off, 0);
+		ddi_put32(msix_p->msix_tbl_hdl,
+		    (uint32_t *)(off + PCI_MSIX_LOWER_ADDR_OFFSET), 0);
+		ddi_put32(msix_p->msix_tbl_hdl,
+		    (uint32_t *)(off + PCI_MSIX_UPPER_ADDR_OFFSET), 0);
 	}
 }
 
 /*
  * apic_pci_msi_disable_mode:
+ *
+ * This is duplicated from pci_intr_lib.c's pci_msi_disable_mode()
+ * to avoid a deadlock situation on certain mp systems that use MSI
+ * interrupts. Ensure that these two functions stay in sync.
  */
 void
 apic_pci_msi_disable_mode(dev_info_t *rdip, int type)
