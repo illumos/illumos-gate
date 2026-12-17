@@ -532,13 +532,31 @@ str_valid:
 	jmp	do_splx		/* redirect to common splx code */
 	SET_SIZE(splx)
 
+	/*
+	 * pc_reset() can run before the TSC is calibrated, for example when
+	 * kmdb, entered by "boot -d", reboots the system.  tenmicrosec()
+	 * panics in that case, so this wait falls back to reading port 0x80
+	 * (the POST diagnostic port), about 1us per read.  The delay is
+	 * imprecise, but it only needs to give each reset method time to
+	 * take effect before the next one is tried.
+	 */
 	ENTRY(wait_500ms)
 	pushq	%rbx
+	cmpl	$0, gethrtime_hires(%rip)
+	je	2f
 	movl	$50000, %ebx
 1:
 	call	tenmicrosec
 	decl	%ebx
 	jnz	1b
+	popq	%rbx
+	ret
+2:
+	movl	$500000, %ebx
+3:
+	inb	$0x80
+	decl	%ebx
+	jnz	3b
 	popq	%rbx
 	ret
 	SET_SIZE(wait_500ms)
