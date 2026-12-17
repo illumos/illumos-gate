@@ -46,6 +46,7 @@ ncscope.out
 cscope.in.out
 cscope.po.out
 tags
+TAGS
 
 # Make and build state
 .make.state*
