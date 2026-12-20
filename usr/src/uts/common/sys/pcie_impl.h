@@ -363,7 +363,11 @@ typedef enum {
 	/*
 	 * Indicates that we found a hot-pluggable root port in the fabric.
 	 */
-	PCIE_FABRIC_F_RP_HP	= 1 << 2
+	PCIE_FABRIC_F_RP_HP	= 1 << 2,
+	/*
+	 * Indicates that the scan found something below the root port.
+	 */
+	PCIE_FABRIC_F_POPULATED	= 1 << 3
 } pcie_fabric_flags_t;
 
 /*

@@ -21,7 +21,7 @@
 /*
  * Copyright (c) 1999, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2019 Joyent, Inc.
- * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Oxide Computer Company
  */
 
 /*
@@ -597,6 +597,15 @@ pcicfg_configure(dev_info_t *devi, uint_t device, uint_t function,
 	 */
 	ndi_devi_enter(ddi_get_parent(devi));
 	ndi_devi_enter(devi);
+
+	/*
+	 * Re-evaluate the fabric settings so that the root port doesn't issue
+	 * requests with tag sizes that an old device supported, but the new
+	 * one does not.
+	 */
+	if (is_pcie)
+		pcie_fabric_setup(devi);
+
 	for (func = 0; func < max_function; ) {
 
 		if ((function != PCICFG_ALL_FUNC) && (function != func))
@@ -1530,7 +1539,7 @@ pcicfg_unconfigure(dev_info_t *devi, uint_t device, uint_t function,
 		 * and that fails, we just simply return.
 		 */
 		if (function != PCICFG_ALL_FUNC)
-			return (PCICFG_FAILURE);
+			goto fail;
 
 		for (i = 0; i < func; i++) {
 			if (max_function == PCICFG_MAX_ARI_FUNCTION)

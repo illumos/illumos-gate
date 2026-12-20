@@ -172,7 +172,11 @@
  * the stack:
  *
  *   1. When we attach a root port, which is driven by pcieb.
- *   2. When we have a hotplug event that adds a device.
+ *   2. When we have a hotplug event that adds a device. This happens both
+ *      before and after the device is probed. We do it before so that the
+ *      root port isn't still using settings that an old device supported but
+ *      the new one may not, and after so that the new device's capabilities
+ *      are taken into account.
  *
  * In general here we are going to use the term 'fabric' to refer to everything
  * that is downstream of a root port. This corresponds to what the PCIe
@@ -374,6 +378,11 @@
  *    o If every device supports 14-bit capable completions, then we will enable
  *      14-bit requesters on every device that supports it.
  *
+ *    o If there is nothing below a root port, then we do not enable 10-bit or
+ *      14-bit requesters on it. A device that is plugged in later has to be
+ *      probed through the root port before we know what it supports, and it
+ *      can't complete a request with a tag that is larger than it supports.
+ *
  * This is the simpler end of the policy and one that is relatively easy to
  * implement. While we could attempt to relax the constraint that every device
  * in the fabric implement these features by making assumptions about peer-to-
@@ -418,9 +427,9 @@
  *
  *     1. Scan the entire fabric, keeping track of the smallest seen MPS in the
  *        Device Capabilities Register.
- *     2. If we have a complex fabric, program each Device Control register with
- *        a 128 byte maximum payload size, otherwise, program it with the
- *        discovered value.
+ *     2. If we have a complex fabric, or there is nothing below the root port,
+ *        program each Device Control register with a 128 byte maximum payload
+ *        size, otherwise, program it with the discovered value.
  *
  *
  * MAX READ REQUEST SIZE
@@ -3717,6 +3726,8 @@ pcie_fabric_feature_scan(dev_info_t *dip, void *arg)
 		return (DDI_WALK_PRUNESIB);
 	}
 
+	fab->pfd_flags |= PCIE_FABRIC_F_POPULATED;
+
 	return (DDI_WALK_CONTINUE);
 }
 
@@ -3873,7 +3884,7 @@ pcie_fabric_setup(dev_info_t *dip)
 	 */
 	fab->pfd_mps_found = PCIE_DEVCAP_MAX_PAYLOAD_4096;
 	fab->pfd_tag_found = PCIE_TAG_ALL;
-	fab->pfd_flags &= ~PCIE_FABRIC_F_COMPLEX;
+	fab->pfd_flags &= ~(PCIE_FABRIC_F_COMPLEX | PCIE_FABRIC_F_POPULATED);
 
 	ddi_walk_devs(dip, pcie_fabric_feature_scan, fab);
 
@@ -3883,6 +3894,17 @@ pcie_fabric_setup(dev_info_t *dip)
 	} else {
 		fab->pfd_tag_act = fab->pfd_tag_found;
 		fab->pfd_mps_act = fab->pfd_mps_found;
+	}
+
+	/*
+	 * If there is nothing below the root port we can't tell what will be
+	 * able to complete a request that uses the larger tags, and a device
+	 * has to be probed through the port before we can find out. We use the
+	 * smallest payload size until then too.
+	 */
+	if ((fab->pfd_flags & PCIE_FABRIC_F_POPULATED) == 0) {
+		fab->pfd_tag_act &= ~(PCIE_TAG_10B_COMP | PCIE_TAG_14B_COMP);
+		fab->pfd_mps_act = PCIE_DEVCAP_MAX_PAYLOAD_128;
 	}
 
 	ddi_walk_devs(dip, pcie_fabric_feature_set, fab);
