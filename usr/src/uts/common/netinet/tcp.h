@@ -38,7 +38,7 @@
 
 
 #include <sys/isa_defs.h>
-#include <sys/inttypes.h>
+#include <sys/types.h>
 
 #ifdef	__cplusplus
 extern "C" {
